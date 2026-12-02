@@ -1,0 +1,55 @@
+export type PreferredMusicFormat = "mp3" | "wav";
+export function preferredMusicFormat(value: unknown): PreferredMusicFormat {
+  return value === "wav" ? "wav" : "mp3";
+}
+export function normalizeDigitalMusicCart<T extends { id: string; type: string; quantity: number; itemType?: string; preferredFormat?: string; variant?: string; licenseId?: string }>(items: T[]): T[] {
+  const result: T[] = [];
+  for (const item of items) {
+    if (item.type !== "music" || item.itemType === "PHYSICAL") { result.push(item); continue; }
+    const normalized = { ...item, quantity: 1, preferredFormat: preferredMusicFormat(item.preferredFormat) };
+    const index = result.findIndex(existing => existing.type === "music" && existing.itemType !== "PHYSICAL" && existing.id === item.id && existing.variant === item.variant && existing.licenseId === item.licenseId);
+    if (index < 0) result.push(normalized); else result[index] = normalized;
+  }
+  return result;
+}
+export function publicMusicMediaUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || /(?:x-amz-|signature|token)/i.test(url.search)) return null;
+    return url.href;
+  } catch { return null; }
+}
+export function promoMedia(value: unknown): { kind: "video" | "youtube"; url: string } | null {
+  const safe = publicMusicMediaUrl(value);
+  if (!safe) return null;
+  const url = new URL(safe);
+  const host = url.hostname.toLowerCase();
+  const youtube = host === "youtu.be" ? url.pathname.slice(1).split("/")[0]
+    : ["youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].includes(host)
+      ? url.searchParams.get("v") || url.pathname.match(/^\/(?:embed|shorts)\/([\w-]+)/)?.[1] : null;
+  if (youtube && /^[\w-]{11}$/.test(youtube)) return { kind: "youtube", url: `https://www.youtube-nocookie.com/embed/${youtube}?rel=0` };
+  if (/\.(mp4|webm|m4v)$/i.test(url.pathname)) return { kind: "video", url: safe };
+  return null;
+}
+export function recordingLabel(title: string) {
+  if (/instrumental/i.test(title)) return "Instrumental";
+  if (/a\s?cap+p?ella|acapella/i.test(title)) return "Acapella";
+  if (/radio|\bclean\b|\[edit\]|\(edit\)/i.test(title)) return /radio/i.test(title) ? "Radio edit" : "Edit";
+  if (/extended/i.test(title)) return "Extended version";
+  if (/remix/i.test(title)) return "Remix";
+  return "Original version";
+}
+export function orderedRecordingVersions<T extends { title: string; trackNo?: number | null }>(songs: T[], single: boolean) {
+  return [...songs].sort((a, b) => {
+    if (single) {
+      const main = Number(recordingLabel(a.title) !== "Original version") - Number(recordingLabel(b.title) !== "Original version");
+      if (main) return main;
+    }
+    return (a.trackNo ?? Number.MAX_SAFE_INTEGER) - (b.trackNo ?? Number.MAX_SAFE_INTEGER);
+  });
+}
+export function musicDuration(seconds?: number | null) {
+  return seconds && seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "";
+}
+export const musicPrice = (price: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(price);

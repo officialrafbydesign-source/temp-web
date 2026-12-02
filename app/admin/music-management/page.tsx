@@ -2,7 +2,7 @@
 
 import CatalogueActions from "../components/CatalogueActions";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import AdminLayout from "../components/AdminLayout";
 import { duplicateTracks } from "@/lib/catalogueDuplication";
@@ -10,12 +10,16 @@ import TrackShareLinks from "@/components/music/TrackShareLinks";
 import AdminMusicFile from "@/components/music/AdminMusicFile";
 import { storedMusicDownloads, type MusicDownloadFiles } from "@/lib/musicDownloadFiles";
 import { MusicSaveInterrupted, saveMusicProduct } from "@/lib/musicProductSave";
+import { ADMIN_MUSIC_DRAFT_KEY, readAdminMusicDraft, storeAdminMusicDraft, type AdminMusicDraft } from "@/lib/adminMusicDraft";
+import { protectUnsavedNavigation } from "@/lib/adminUnsavedNavigation";
 
 type Track = {
   id?: string;
   trackNo: string;
   title: string;
   duration: string;
+  promoVideoUrl: string;
+  coverUrl: string;
   audioUrl: string;
   fileUrl: string;
   downloadFiles: MusicDownloadFiles;
@@ -28,6 +32,8 @@ const emptyTrack = (trackNo = 1): Track => ({
   trackNo: String(trackNo),
   title: "",
   duration: "",
+  promoVideoUrl: "",
+  coverUrl: "",
   audioUrl: "",
   fileUrl: "",
   downloadFiles: {},
@@ -82,6 +88,51 @@ export default function MusicManagementPage() {
   const [uploadCount, setUploadCount] = useState(0);
   const uploadBusy = (busy: boolean) => setUploadCount(count => Math.max(0, count + (busy ? 1 : -1)));
   const [tracks, setTracks] = useState<Track[]>([emptyTrack(1)]);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [recoveredDraft, setRecoveredDraft] = useState<AdminMusicDraft | null>(null);
+  const [draftStorageFailed, setDraftStorageFailed] = useState(false);
+  const dirtyRef = useRef(false);
+  const busyRef = useRef(false);
+  busyRef.current = submitting || uploadCount > 0;
+  const draft: AdminMusicDraft = { editingId, copyingTitle, title, artist, price, coverUrl, stock, type, musicType, genre, upc, tuneCode, releaseDate, catalogNo, description, albumZipUrl, releaseDownloads, tracks };
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const draftSignature = JSON.stringify(draft);
+
+  function markUnsaved() { dirtyRef.current = true; setHasUnsavedChanges(true); }
+  function preserveDraft() {
+    if (!dirtyRef.current) return;
+    try { if (!storeAdminMusicDraft(window.sessionStorage, draftRef.current)) setDraftStorageFailed(true); }
+    catch { setDraftStorageFailed(true); }
+  }
+  function clearDraft() {
+    dirtyRef.current = false;
+    setHasUnsavedChanges(false);
+    setRecoveredDraft(null);
+    try { window.sessionStorage.removeItem(ADMIN_MUSIC_DRAFT_KEY); } catch { /* Navigation warning still works. */ }
+  }
+  function allowFormReplacement() {
+    if (busyRef.current) { setMessage("Finish saving or pause active uploads before changing releases."); return false; }
+    return !dirtyRef.current || window.confirm("Discard the unsaved changes in this form?");
+  }
+  function restoreDraft(saved: AdminMusicDraft) {
+    if (!allowFormReplacement()) return;
+    setEditingId(saved.editingId); setCopyingTitle(saved.copyingTitle);
+    setTitle(saved.title); setArtist(saved.artist); setPrice(saved.price); setCoverUrl(saved.coverUrl); setStock(saved.stock);
+    setType(saved.type); setMusicType(saved.musicType); setGenre(saved.genre); setUpc(saved.upc); setTuneCode(saved.tuneCode);
+    setReleaseDate(saved.releaseDate); setCatalogNo(saved.catalogNo); setDescription(saved.description); setAlbumZipUrl(saved.albumZipUrl);
+    setReleaseDownloads(saved.releaseDownloads); setTracks(saved.tracks); setRecoveredDraft(null); markUnsaved();
+    setMessage("Unsaved music draft restored. Check the saved release before submitting again, especially if the previous save was interrupted.");
+  }
+
+  useEffect(() => {
+    try { setRecoveredDraft(readAdminMusicDraft(window.sessionStorage.getItem(ADMIN_MUSIC_DRAFT_KEY))); } catch { /* Storage may be disabled. */ }
+  }, []);
+  useEffect(() => {
+    if (!hasUnsavedChanges && !submitting && !uploadCount) return;
+    return protectUnsavedNavigation({ window, document, isBlocked: () => dirtyRef.current || busyRef.current, preserveDraft });
+  }, [hasUnsavedChanges, submitting, uploadCount]);
+  useEffect(() => { if (hasUnsavedChanges) preserveDraft(); }, [hasUnsavedChanges, draftSignature]);
 
   async function fetchMusicProducts(announce = false) {
     try {
@@ -175,8 +226,10 @@ export default function MusicManagementPage() {
       }
     });
 
-  function resetForm() {
+  function resetForm(confirmed = false) {
     if (uploadCount) return;
+    if (!confirmed && !allowFormReplacement()) return;
+    clearDraft();
     setEditingId(null);
     setCopyingTitle(null);
     setTitle("");
@@ -208,6 +261,7 @@ export default function MusicManagementPage() {
   }
 
   function updateTrack(index: number, field: keyof Track, value: string | boolean | MusicDownloadFiles) {
+    markUnsaved();
     setTracks((prev) =>
       prev.map((track, i) => (i === index ? { ...track, [field]: value } : track))
     );
@@ -219,11 +273,13 @@ export default function MusicManagementPage() {
 
   function addTrackRow() {
     if (uploadCount) { setMessage("Finish or pause active uploads before changing releases or track rows."); return; }
+    markUnsaved();
     setTracks((prev) => [...prev, emptyTrack(prev.length + 1)]);
   }
 
   function removeTrackRow(index: number) {
     if (uploadCount) { setMessage("Finish or pause active uploads before changing releases or track rows."); return; }
+    markUnsaved();
     setTracks((prev) =>
       prev
         .filter((_, i) => i !== index)
@@ -233,6 +289,8 @@ export default function MusicManagementPage() {
 
   function handleEdit(product: any) {
     if (uploadCount) { setMessage("Finish or pause active uploads before changing releases or track rows."); return; }
+    if (!allowFormReplacement()) return false;
+    clearDraft();
     const release = product.release;
 
     setEditingId(product.id);
@@ -265,6 +323,8 @@ export default function MusicManagementPage() {
             trackNo: String(song.trackNo ?? index + 1),
             title: song.title || "",
             duration: song.duration ? String(song.duration) : "",
+            promoVideoUrl: song.promoVideoUrl || "",
+            coverUrl: song.coverUrl || "",
             audioUrl: song.audioUrl || "",
             fileUrl: song.fileUrl || "",
             downloadFiles: storedMusicDownloads(song.downloadFiles, song.fileUrl, "track"),
@@ -276,11 +336,13 @@ export default function MusicManagementPage() {
 
     setTracks(mappedTracks);
     window.scrollTo({ top: 0, behavior: "smooth" });
+    return true;
   }
 
   function handleDuplicate(product: any) {
     if (uploadCount) { setMessage("Finish or pause active uploads before changing releases or track rows."); return; }
-    handleEdit(product);
+    if (!handleEdit(product)) return;
+    markUnsaved();
     setEditingId(null);
     setCopyingTitle(product.release?.title || "Untitled");
     setTitle(`${product.release?.title || "Untitled"} (copy)`);
@@ -369,7 +431,7 @@ export default function MusicManagementPage() {
       if (!res.ok) throw new Error("Delete failed");
 
       setMusicProducts((prev) => prev.filter((p) => p.id !== id));
-      if (editingId === id) resetForm();
+      if (editingId === id) resetForm(true);
     } catch (err) {
       console.error(err);
       alert("Failed to delete music release.");
@@ -415,7 +477,7 @@ export default function MusicManagementPage() {
         setMessage("✅ Music release added successfully.");
       }
 
-      resetForm();
+      resetForm(true);
     } catch (err) {
       setSaveInterrupted(err instanceof MusicSaveInterrupted);
       setMessage(`❌ ${err instanceof Error ? err.message : "Unable to save. Your changes are still in this form."}`);
@@ -474,7 +536,14 @@ export default function MusicManagementPage() {
         </div>
 
         {/* Operations Form */}
-        <form onSubmit={handleSubmit} className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
+        {recoveredDraft && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-zinc-900">
+          <p className="font-bold">An unsaved music draft is available: {recoveredDraft.title || "Untitled release"}.</p>
+          <p className="mt-1 text-sm">Restore the links and details left in this browser tab. Nothing is saved to the website until you press Save.</p>
+          <div className="mt-3 flex flex-wrap gap-3"><button type="button" onClick={() => restoreDraft(recoveredDraft)} className="rounded-lg bg-emerald-800 px-4 py-2 font-bold text-white">Restore unsaved changes</button><button type="button" onClick={() => { if (window.confirm("Discard the saved draft from this browser tab?")) { try { window.sessionStorage.removeItem(ADMIN_MUSIC_DRAFT_KEY); } catch {} setRecoveredDraft(null); } }} className="rounded-lg border border-zinc-400 px-4 py-2 font-bold">Discard saved draft</button></div>
+        </div>}
+        <form onSubmit={handleSubmit} onChangeCapture={markUnsaved} onInputCapture={markUnsaved} className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
+          <fieldset disabled={submitting} className="min-w-0">
+          {hasUnsavedChanges && <p role="status" className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm font-semibold text-amber-900">{draftStorageFailed ? "Unsaved changes. This browser could not keep a recovery draft; keep this form open until saved." : "Unsaved changes. Navigation links ask before leaving; a recovery draft is kept in this browser tab."}</p>}
           <div className="border-b border-zinc-100 bg-zinc-50/70 px-6 py-4 flex items-center justify-between">
             <h2 className="text-lg font-bold text-zinc-800">
               {editingId ? "⚡ Edit Target Release" : copyingTitle ? "Duplicate Release" : "✨ Create New Release"}
@@ -570,7 +639,7 @@ export default function MusicManagementPage() {
             <section className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
               <h3 className="text-lg font-bold">Private release downloads</h3>
               <p className="text-sm leading-6 text-zinc-600">One release purchase includes both formats you add here. Tag the individual songs before building each ZIP.</p>
-              <div className="grid gap-4 lg:grid-cols-2">{(["mp3", "wav"] as const).map(format => <AdminMusicFile key={format} kind="release" format={format} value={releaseDownloads[format]} onBusy={uploadBusy} onChange={file => setReleaseDownloads(current => { const next = { ...current }; if (file) next[format] = file; else delete next[format]; return next; })} />)}</div>
+              <div className="grid gap-4 lg:grid-cols-2">{(["mp3", "wav"] as const).map(format => <AdminMusicFile key={format} kind="release" format={format} value={releaseDownloads[format]} onBusy={uploadBusy} onChange={file => { markUnsaved(); setReleaseDownloads(current => { const next = { ...current }; if (file) next[format] = file; else delete next[format]; return next; }); }} />)}</div>
               {albumZipUrl && <details className="text-sm"><summary className="cursor-pointer font-bold">Existing legacy release download</summary><input aria-label="Legacy release download reference" className="mt-2 w-full rounded-lg border p-2" value={albumZipUrl} onChange={event => setAlbumZipUrl(event.target.value)} /><p className="mt-1 text-zinc-600">This reference is retained while you add the format-specific ZIP files.</p></details>}
             </section>
 
@@ -609,6 +678,10 @@ export default function MusicManagementPage() {
                       <div className="md:col-span-4">
                         <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-1 block">Preview / Streaming Audio URL</label>
                         <input className="w-full border border-zinc-200 p-2.5 rounded-lg text-sm bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all" placeholder="Public preview or streaming URL" value={track.audioUrl} onChange={(e) => updateTrack(index, "audioUrl", e.target.value)} />
+                      </div>
+                      <div className="md:col-span-4 grid gap-4 md:grid-cols-2">
+                        <div><label htmlFor={`promo-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Promo clip URL (16:9)</label><input id={`promo-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="Public MP4/WebM or YouTube URL" value={track.promoVideoUrl} onChange={e => updateTrack(index, "promoVideoUrl", e.target.value)} /><p className="mt-1 text-sm text-zinc-500">Public media for this recording. Artwork appears until a clip is added.</p></div>
+                        <div><label htmlFor={`track-cover-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Track artwork URL (optional)</label><input id={`track-cover-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="Leave blank to use the release cover" value={track.coverUrl} onChange={e => updateTrack(index, "coverUrl", e.target.value)} /></div>
                       </div>
 
                       <div className="md:col-span-2">
@@ -660,11 +733,12 @@ export default function MusicManagementPage() {
             </button>
 
             {(editingId || copyingTitle) && (
-              <button type="button" onClick={resetForm} className="bg-zinc-200 text-zinc-700 font-bold px-6 py-3 rounded-xl hover:bg-zinc-300 transition-all text-sm">
+              <button type="button" onClick={() => resetForm()} className="bg-zinc-200 text-zinc-700 font-bold px-6 py-3 rounded-xl hover:bg-zinc-300 transition-all text-sm">
                 {copyingTitle ? "Cancel Copy" : "Discard Changes"}
               </button>
             )}
           </div>
+          </fieldset>
         </form>
 
         {/* Catalog Browser */}
@@ -812,7 +886,7 @@ export default function MusicManagementPage() {
                             <button type="button" disabled={submitting} onClick={() => handleDuplicate(p)} className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg text-xs disabled:opacity-50">Duplicate</button>
                             <CatalogueActions kind="music" id={p.id} isPublished={p.isPublished} disabled={submitting}
                               onVisibilityChange={(isPublished) => setMusicProducts((items) => items.map((item) => item.id === p.id ? { ...item, isPublished } : item))}
-                              onDeleted={() => { setMusicProducts((items) => items.filter((item) => item.id !== p.id)); if (editingId === p.id) resetForm(); }} />
+                              onDeleted={() => { setMusicProducts((items) => items.filter((item) => item.id !== p.id)); if (editingId === p.id) resetForm(true); }} />
                           </div>
                         </td>
                       </tr>
@@ -886,7 +960,7 @@ export default function MusicManagementPage() {
                     <button type="button" disabled={submitting} onClick={() => handleDuplicate(p)} className="flex-1 bg-emerald-50 border border-emerald-100 text-emerald-700 font-semibold py-2 rounded-lg text-xs hover:bg-emerald-100 disabled:opacity-50">Duplicate</button>
                     <CatalogueActions kind="music" id={p.id} isPublished={p.isPublished} disabled={submitting}
                               onVisibilityChange={(isPublished) => setMusicProducts((items) => items.map((item) => item.id === p.id ? { ...item, isPublished } : item))}
-                              onDeleted={() => { setMusicProducts((items) => items.filter((item) => item.id !== p.id)); if (editingId === p.id) resetForm(); }} />
+                              onDeleted={() => { setMusicProducts((items) => items.filter((item) => item.id !== p.id)); if (editingId === p.id) resetForm(true); }} />
                   </div>
                 </div>
               ))

@@ -139,7 +139,7 @@ export default async function OrderDetailsPage({
     const product = releaseFiles.get(item.productId || "");
     const row = song || product;
     const url = `/api/account/orders/${encodeURIComponent(order.id)}/items/${encodeURIComponent(item.id)}/download`;
-    return [item.id, row ? musicDownloadChoices(row.downloadFiles, row.fileUrl, song ? "track" : "release", url) : []] as const;
+    return [item.id, row ? musicDownloadChoices(row.downloadFiles, row.fileUrl, song ? "track" : "release", url).sort((a, b) => Number(b.format === item.preferredFormat) - Number(a.format === item.preferredFormat)) : []] as const;
   }));
   const physicalMusicIds = new Set(
     musicProducts.filter((product) => String(product.itemType).toUpperCase() === "PHYSICAL")
@@ -227,7 +227,7 @@ export default async function OrderDetailsPage({
                                 </h3>
 
                                 <p className="mt-1 text-sm text-zinc-700">
-                                  {formatProductType(item.productType)} · Quantity {item.quantity}
+                                  {formatProductType(item.productType)} · Quantity {item.quantity}{item.preferredFormat ? ` · Preferred format: ${item.preferredFormat.toUpperCase()}` : ""}
                                 </p>
                               </div>
 

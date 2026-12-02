@@ -1,743 +1,84 @@
 "use client";
 
 import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useAudioStore } from "@/lib/audioStore";
+import MusicHubFrame from "@/components/music/MusicHubFrame";
+import TrackPromoMedia from "@/components/music/TrackPromoMedia";
+import TrackPageActions from "@/components/music/TrackPageActions";
+import ReleasePurchaseActions from "@/components/music/ReleasePurchaseActions";
 import MusicExtras from "@/components/music/MusicExtras";
-import ReleaseDownloadOptions from "@/components/music/ReleaseDownloadOptions";
 import { hubLinks } from "@/lib/musicHub";
 import { musicTrackPath } from "@/lib/musicTrackLinks";
-import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { useCart } from "@/app/context/CartContext";
-import { useAudioStore } from "@/lib/audioStore";
+import { musicDuration, musicPrice, orderedRecordingVersions, recordingLabel } from "@/lib/musicPresentation";
 
-type Song = {
-  id: string;
-  title: string;
-  duration?: number | null;
-  audioUrl?: string | null;
-  isrc?: string | null;
-  trackNo?: number | null;
-  price?: number | null;
-  sellIndividually: boolean;
-  artist?: { id: string; name: string; slug?: string | null; isProfilePublished?: boolean } | null;
-};
-
-type MusicProduct = {
-  id: string;
-  releaseId: string;
-  price: number;
-  itemType: string;
-  stock?: number | null;
-  release: {
-    id: string;
-    title: string;
-    type: string;
-    coverUrl?: string | null;
-    description?: string | null;
-    genre?: string | null;
-    catalogNo?: string | null;
-    releaseDate?: string | null;
-    featured?: boolean;
-    standardLinks?: unknown;
-    packageNote?: string | null;
-    artist?: { id: string; name: string; slug?: string | null; isProfilePublished?: boolean } | null;
-    songs: Song[];
-  };
-};
-
-const GBP = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "GBP",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-function formatPrice(value?: number | null) {
-  return GBP.format(Number(value || 0));
-}
-
-function formatDuration(seconds?: number | null) {
-  if (!seconds || !Number.isFinite(seconds)) return "—";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
-function normalizeArtist(value: any) {
-  if (!value) return null;
-
-  if (typeof value === "string") {
-    return { id: "", name: value };
-  }
-
-  if (typeof value === "object" && value.name) {
-    return {
-      id: String(value.id || ""),
-      name: String(value.name),
-      slug: value.slug || null,
-      isProfilePublished: value.isProfilePublished === true,
-    };
-  }
-
-  return null;
-}
-
-function normalizeDuration(value: any) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string" && value.includes(":")) {
-    const [minutes, seconds] = value.split(":").map(Number);
-
-    if (Number.isFinite(minutes) && Number.isFinite(seconds)) {
-      return minutes * 60 + seconds;
-    }
-  }
-
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-function trackNumberFromAudioUrl(audioUrl?: string | null) {
-  if (!audioUrl) return null;
-
-  try {
-    const decoded = decodeURIComponent(audioUrl);
-    const fileName = decoded.split("/").pop() || "";
-    const matches = [
-      ...fileName.matchAll(/\s-\s0*(\d{1,3})\s/g),
-    ];
-
-    if (matches.length > 0) {
-      const value = Number(matches[matches.length - 1][1]);
-      return Number.isFinite(value) ? value : null;
-    }
-  } catch {
-    return null;
-  }
-
-  return null;
-}
-
-function normalizeSong(song: any, index: number): Song {
-  return {
-    id: String(song?.id || `track-${index + 1}`),
-    title: String(song?.title || `Track ${index + 1}`),
-    duration: normalizeDuration(song?.duration),
-    audioUrl: song?.audioUrl || null,
-    isrc: song?.isrc || null,
-    trackNo: Number(song?.trackNo ?? index + 1),
-    price:
-      song?.price === null || song?.price === undefined
-        ? null
-        : Number(song.price),
-    sellIndividually:
-      song?.sellIndividually === null ||
-      song?.sellIndividually === undefined
-        ? song?.price !== null &&
-          song?.price !== undefined &&
-          Number(song.price) > 0
-        : Boolean(song.sellIndividually),
-    artist: normalizeArtist(song?.artist),
-  };
-}
-
-function normalizeMusicProductResponse(
-  data: any
-): MusicProduct | null {
-  const root = data?.data ?? data;
-
-  if (!root || typeof root !== "object") {
-    return null;
-  }
-
-  const productCandidate =
-    root?.product ??
-    root?.musicProduct ??
-    (root?.release && root?.id ? root : null);
-
-  const releaseCandidate =
-    productCandidate?.release ??
-    root?.release ??
-    (root?.title ? root : null);
-
-  if (!releaseCandidate || typeof releaseCandidate !== "object") {
-    return null;
-  }
-
-  const songsSource = Array.isArray(releaseCandidate.songs)
-    ? releaseCandidate.songs
-    : Array.isArray(releaseCandidate.tracks)
-      ? releaseCandidate.tracks
-      : [];
-
-  const releaseId = String(
-    productCandidate?.releaseId ??
-      releaseCandidate?.id ??
-      root?.releaseId ??
-      ""
-  );
-
-  const productId = String(
-    productCandidate?.id ??
-      root?.productId ??
-      root?.musicProductId ??
-      releaseId
-  );
-
-  if (!productId || !releaseId) {
-    return null;
-  }
-
-  return {
-    id: productId,
-    releaseId,
-    price: Number(
-      productCandidate?.price ??
-        root?.price ??
-        releaseCandidate?.price ??
-        0
-    ),
-    itemType: String(
-      productCandidate?.itemType ??
-        root?.itemType ??
-        releaseCandidate?.itemType ??
-        "DIGITAL"
-    ),
-    stock:
-      productCandidate?.stock ??
-      root?.stock ??
-      releaseCandidate?.stock ??
-      null,
-    release: {
-      id: releaseId,
-      title: String(
-        releaseCandidate?.title || "Untitled Release"
-      ),
-      type: String(releaseCandidate?.type || "Release"),
-      coverUrl: releaseCandidate?.coverUrl || null,
-      description:
-        releaseCandidate?.description ??
-        productCandidate?.description ??
-        root?.description ??
-        null,
-      genre:
-        releaseCandidate?.genre ??
-        productCandidate?.genre ??
-        root?.genre ??
-        null,
-      catalogNo:
-        releaseCandidate?.catalogNo ??
-        productCandidate?.catalogNo ??
-        root?.catalogNo ??
-        null,
-      releaseDate:
-        releaseCandidate?.releaseDate ??
-        productCandidate?.releaseDate ??
-        root?.releaseDate ??
-        null,
-      featured: Boolean(releaseCandidate?.featured),
-      standardLinks: releaseCandidate?.standardLinks,
-      packageNote: releaseCandidate?.packageNote || null,
-      artist: normalizeArtist(releaseCandidate?.artist),
-      songs: songsSource.map(normalizeSong),
-    },
-  };
-}
-
-function formatDate(value?: string | null) {
-  if (!value) return "Not provided";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not provided";
-  }
-
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
-}
-
-function InfoCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5">
-      <p className="text-[11px] font-black uppercase tracking-[0.14em] text-zinc-500">
-        {label}
-      </p>
-
-      <p className="mt-2 text-base font-bold text-white break-words">
-        {value}
-      </p>
-    </div>
-  );
-}
+type Song = { id: string; title: string; trackNo?: number | null; duration?: number | null; audioUrl: string | null; promoVideoUrl?: string | null; coverUrl?: string | null; price: number | null; sellIndividually: boolean };
+type Product = { id: string; price: number; itemType: string; stock: number | null; release: { id: string; title: string; type: string; coverUrl: string | null; description?: string | null; genre?: string | null; releaseDate?: string | null; catalogNo?: string | null; standardLinks?: unknown; packageNote?: string | null; artist: { id: string; name: string; slug?: string | null; isProfilePublished?: boolean }; songs: Song[] } };
 
 export default function MusicReleaseDetailPage() {
   const params = useParams<{ id: string }>();
-  const { addToCart } = useCart();
-  const playTrack = useAudioStore((state) => state.playTrack);
-
-  const [product, setProduct] =
-    useState<MusicProduct | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState("");
-  const [added, setAdded] = useState(false);
-  const [addedTrackId, setAddedTrackId] =
-    useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const playTrack = useAudioStore(state => state.playTrack);
+  const pause = useAudioStore(state => state.pause);
+  const playingId = useAudioStore(state => state.playing ? state.queue[state.currentIndex]?.id : null);
 
   useEffect(() => {
-    async function loadRelease() {
-      try {
-        setLoading(true);
-        setError("");
+    const controller = new AbortController(); setLoading(true); setError(""); setProduct(null); setSelectedId("");
+    fetch(`/api/music/release/${encodeURIComponent(params.id)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const data = await response.json();
+      if (!response.ok || !data?.release || !Array.isArray(data.release.songs)) throw new Error(data?.error || "This release is not available.");
+      setProduct(data);
+    }).catch(error => { if (error.name !== "AbortError") setError(error.message || "We could not load this release."); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [params.id]);
 
-        const res = await fetch(
-          `/api/music/release/${params.id}`,
-          {
-            cache: "no-store",
-          }
-        );
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(
-            data?.error || "Failed to load release"
-          );
-        }
-
-        const normalized =
-          normalizeMusicProductResponse(data);
-
-        if (!normalized?.release) {
-          console.error(
-            "Unexpected music release response:",
-            data
-          );
-
-          throw new Error(
-            "The release loaded, but its release details were missing from the API response."
-          );
-        }
-
-        setProduct(normalized);
-      } catch (err: any) {
-        console.error(err);
-        setError(err?.message || "Failed to load release");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (params?.id) {
-      loadRelease();
-    }
-  }, [params?.id]);
-
-  const available = useMemo(() => {
-    if (!product) return false;
-
-    if (
-      String(product.itemType).toUpperCase() !== "PHYSICAL"
-    ) {
-      return true;
-    }
-
-    return Number(product.stock || 0) > 0;
-  }, [product]);
-
-  function addReleaseToCart() {
-    if (!product || !available) return;
-
-    addToCart({
-      id: product.id,
-      type: "music",
-      title: product.release.title,
-      price: Number(product.price || 0),
-      quantity: 1,
-      image: product.release.coverUrl || undefined,
-      itemType: product.itemType,
-    });
-
-    setAdded(true);
-    window.setTimeout(() => setAdded(false), 1800);
-  }
-
-  function addTrackToCart(song: Song) {
-    if (!product) return;
-
-    const trackPrice = Number(song.price ?? 0);
-    const canBuyTrack =
-      song.sellIndividually && trackPrice > 0;
-
-    if (!canBuyTrack || trackPrice <= 0) return;
-
-    addToCart({
-      id: song.id,
-      type: "music",
-      title: `${song.title} — ${product.release.title}`,
-      price: trackPrice,
-      quantity: 1,
-      image: product.release.coverUrl || undefined,
-
-      // Retain the parent release/product references for the checkout layer.
-      musicProductId: product.id,
-      releaseId: product.releaseId,
-      songId: song.id,
-      purchaseType: "track",
-    } as any);
-
-    setAddedTrackId(song.id);
-
-    window.setTimeout(
-      () => setAddedTrackId(null),
-      1800
-    );
-  }
-
-  function playSongPreview(song: Song, songs: Song[]) {
-    if (!product || !song.audioUrl) return;
-
-    const previewQueue = songs
-      .filter((queueSong) => Boolean(queueSong.audioUrl))
-      .map((queueSong) => ({
-        id: queueSong.id,
-        url: String(queueSong.audioUrl),
-        title: queueSong.title,
-        artwork: product.release.coverUrl || undefined,
-        subtitle: `${
-          queueSong.artist?.name ||
-          product.release.artist?.name ||
-          "Unknown Artist"
-        } — ${product.release.title}`,
-      }));
-
-    const selectedTrack = previewQueue.find(
-      (queueTrack) => queueTrack.id === song.id
-    );
-
-    if (!selectedTrack) return;
-
-    playTrack(selectedTrack, previewQueue);
-  }
-
-  if (loading) {
-    return (
-      <main className="min-h-screen bg-black text-white pt-32 px-6">
-        <div className="max-w-7xl mx-auto text-center text-zinc-400">
-          Loading release…
-        </div>
-      </main>
-    );
-  }
-
-  if (error || !product) {
-    return (
-      <main className="min-h-screen bg-black text-white pt-32 px-6">
-        <div className="max-w-3xl mx-auto rounded-2xl border border-red-500/30 bg-red-950/20 p-8 text-center">
-          <h1 className="text-2xl font-black">
-            Release not found
-          </h1>
-
-          <p className="mt-3 text-zinc-400">{error}</p>
-
-          <Link
-            href="/music"
-            className="mt-6 inline-flex rounded-full bg-green-500 px-5 py-2.5 font-black text-black"
-          >
-            Back to Music
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
+  if (loading) return <MusicHubFrame><div role="status" className="mx-auto max-w-6xl py-16 text-zinc-400">Loading release…</div></MusicHubFrame>;
+  if (!product || error) return <MusicHubFrame><section className="mx-auto max-w-3xl rounded-2xl border border-white/15 bg-black/60 p-8"><h1 className="text-3xl font-black">Release unavailable</h1><p className="mt-4 text-zinc-300">{error}</p><Link href="/music" className="mt-6 inline-block text-emerald-200 underline">Return to the music shop</Link></section></MusicHubFrame>;
   const release = product.release;
+  const single = release.type.toLowerCase() === "single";
+  const songs = orderedRecordingVersions(release.songs, single);
+  const selected = songs.find(song => song.id === selectedId) || songs[0];
+  const artist = release.artist;
+  const links = hubLinks(release.standardLinks);
+  const date = release.releaseDate ? new Date(release.releaseDate) : null;
+  const metadata = [release.genre, date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null, release.catalogNo].filter(Boolean);
+  const artistName = artist?.isProfilePublished ? <Link href={`/music/artists/${encodeURIComponent(artist.slug || artist.id)}`} className="hover:text-emerald-200">{artist.name}</Link> : artist?.name || "Artist";
+  function play(song: Song) {
+    if (!song.audioUrl) return;
+    if (playingId === song.id) { pause(); return; }
+    const queue = songs.filter(item => item.audioUrl).map(item => ({ id: item.id, type: "music" as const, url: item.audioUrl!, title: item.title, subtitle: artist?.name || "", artwork: item.coverUrl || release.coverUrl || undefined }));
+    const item = queue.find(item => item.id === song.id);
+    if (item) playTrack(item, queue);
+  }
 
-  const isPhysical =
-    String(product.itemType).toUpperCase() === "PHYSICAL";
+  return <MusicHubFrame><div className="mx-auto max-w-6xl">
+    <nav aria-label="Music navigation" className="mb-8 flex items-center gap-3 text-sm text-zinc-400"><Link href="/music" className="hover:text-white">Music shop</Link><span aria-hidden="true">/</span><span className="capitalize">{release.type}</span></nav>
+    <header className="mb-8 flex items-start gap-5 border-b border-white/15 pb-8">
+      {single && release.coverUrl && <img src={release.coverUrl} alt={`${release.title} cover`} className="h-20 w-20 shrink-0 rounded-xl border border-white/15 object-cover sm:h-24 sm:w-24" />}
+      <div className="min-w-0"><p className="mb-3 text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">{release.type}</p><h1 className="break-words text-3xl font-black tracking-tight sm:text-5xl lg:text-6xl">{release.title}</h1><p className="mt-3 text-xl text-zinc-300">{artistName}</p>{metadata.length > 0 && <p className="mt-3 text-sm leading-6 text-zinc-400">{metadata.join(" · ")}</p>}</div>
+    </header>
 
-  const orderedSongs = [...(release.songs || [])].sort(
-    (a, b) => {
-      const aFileNo =
-        trackNumberFromAudioUrl(a.audioUrl);
-      const bFileNo =
-        trackNumberFromAudioUrl(b.audioUrl);
+    {single && selected ? <>
+      {songs.length > 1 && <section className="mb-7" aria-labelledby="versions-heading"><div className="mb-5"><h2 id="versions-heading" className="text-2xl font-black">Choose a version</h2><p className="mt-2 text-base text-zinc-400">Each recording is listed separately. MP3 and WAV are file formats for the recording you choose.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{songs.map(song => <button type="button" key={song.id} onClick={() => { if (selected.id !== song.id) pause(); setSelectedId(song.id); }} aria-pressed={selected.id === song.id} className={`flex min-w-0 items-center gap-4 rounded-xl border p-4 text-left transition ${selected.id === song.id ? "border-emerald-300 bg-emerald-300/10" : "border-white/15 bg-black/40 hover:border-white/40"}`}>{(song.coverUrl || release.coverUrl) && <img src={song.coverUrl || release.coverUrl!} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />}<span className="min-w-0"><span className="block text-sm text-emerald-200">{recordingLabel(song.title)}</span><span className="mt-1 block break-words text-base font-bold">{song.title}</span><span className="mt-1 block text-sm text-zinc-400">{musicDuration(song.duration)}{song.sellIndividually && Number(song.price) > 0 ? ` · ${musicPrice(Number(song.price))}` : " · Part of full release"}</span></span></button>)}</div></section>}
+      <section className="grid items-start gap-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-label="Selected recording">
+        <TrackPromoMedia key={selected.id} title={selected.title} promoUrl={selected.promoVideoUrl} artwork={selected.coverUrl || release.coverUrl} />
+        <div className="min-w-0 rounded-2xl border border-white/15 bg-black/60 p-5 sm:p-7"><p className="text-sm font-bold uppercase tracking-wider text-emerald-200">{recordingLabel(selected.title)}</p><h2 className="mt-3 break-words text-2xl font-black sm:text-3xl">{selected.title}</h2><p className="mt-2 text-sm text-zinc-400">Selected recording{musicDuration(selected.duration) ? ` · ${musicDuration(selected.duration)}` : ""}</p>
+          <TrackPageActions key={selected.id} track={{ ...selected, artistName: artist?.name || "", release: { id: release.id, title: release.title, coverUrl: release.coverUrl, type: release.type, songCount: songs.length }, product }} />
+        </div>
+      </section>
 
-      const aTrack =
-        aFileNo ??
-        (a.trackNo !== null &&
-        a.trackNo !== undefined
-          ? Number(a.trackNo)
-          : Number.MAX_SAFE_INTEGER);
+    </> : <section className="grid items-start gap-8 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+      <div className="mx-auto w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-zinc-950 shadow-2xl">{release.coverUrl ? <img src={release.coverUrl} alt={`${release.title} artwork`} className="aspect-square w-full object-cover" /> : <div className="flex aspect-square items-center justify-center p-6 text-center text-2xl font-bold text-emerald-100">{release.title}</div>}</div>
+      <div className="rounded-2xl border border-white/15 bg-black/60 p-6 sm:p-8"><h2 className="text-2xl font-black">The complete {release.type === "album" ? "album" : "project"}</h2><p className="mt-3 mb-7 text-base leading-7 text-zinc-300">{release.description || `${songs.length} tracks by ${artist?.name || "the artist"}. Listen below, or open a song for its promo clip and individual purchase options.`}</p><ReleasePurchaseActions product={product} /><button type="button" disabled={!songs.some(song => song.audioUrl)} onClick={() => { const first = songs.find(song => song.audioUrl); if (first) play(first); }} className="mt-4 min-h-12 w-full rounded-xl border border-white/25 px-5 py-3 text-base font-bold hover:border-emerald-300 disabled:opacity-40">Play release</button></div>
+    </section>}
 
-      const bTrack =
-        bFileNo ??
-        (b.trackNo !== null &&
-        b.trackNo !== undefined
-          ? Number(b.trackNo)
-          : Number.MAX_SAFE_INTEGER);
+    {!single && <section className="mt-12" aria-labelledby="tracklist-heading"><div className="mb-5 flex items-end justify-between border-b border-white/15 pb-5"><h2 id="tracklist-heading" className="text-2xl font-black sm:text-3xl">Tracklist</h2><span className="text-sm text-zinc-400">{songs.length} tracks</span></div><div className="divide-y divide-white/10">{songs.map((song, index) => <article key={song.id} className="flex items-center gap-3 py-4 sm:gap-5"><span className="w-6 shrink-0 text-sm tabular-nums text-zinc-500">{String(index + 1).padStart(2, "0")}</span><button type="button" onClick={() => play(song)} disabled={!song.audioUrl} aria-label={`${playingId === song.id ? "Pause" : "Play"} ${song.title}`} aria-pressed={playingId === song.id} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/5 text-base hover:border-emerald-300 disabled:opacity-30">{playingId === song.id ? "Ⅱ" : "▶"}</button><div className="min-w-0 flex-1"><h3 className="break-words text-base font-bold sm:text-lg"><Link href={musicTrackPath(song.id)} className="hover:text-emerald-200">{song.title}</Link></h3><p className="mt-1 text-sm text-zinc-400">{artist?.name}{recordingLabel(song.title) !== "Original version" ? ` · ${recordingLabel(song.title)}` : ""}</p></div><span className="hidden text-sm tabular-nums text-zinc-400 sm:block">{musicDuration(song.duration)}</span><span className="shrink-0 text-sm font-bold text-emerald-200">{song.sellIndividually && Number(song.price) > 0 ? musicPrice(Number(song.price)) : "Release only"}</span></article>)}</div>{!songs.length && <p className="py-8 text-zinc-400">The tracklist is being prepared.</p>}</section>}
 
-      return aTrack - bTrack;
-    }
-  );
-
-  return (
-    <main
-      className="min-h-screen text-white overflow-hidden pb-24 pt-20 relative font-mono"
-      style={{
-        backgroundImage:
-          "linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.85)), url('https://res.cloudinary.com/dcrkpsnn9/image/upload/v1784068302/WEBSITE_BACKGROUND_GREEN_brf8gl.jpg')",
-        backgroundAttachment: "fixed",
-        backgroundPosition: "center center",
-        backgroundSize: "cover",
-      }}
-    >
-      <div className="relative z-10 max-w-7xl mx-auto px-5 sm:px-6 pt-8 pb-24">
-        <Link
-          href="/music"
-          className="inline-flex rounded-full border border-white/15 bg-black/50 px-4 py-2 text-sm font-bold text-white/80 hover:text-white hover:border-green-400 transition"
-        >
-          ← Back to Music
-        </Link>
-
-        <section className="mt-7 grid gap-8 lg:grid-cols-[420px_1fr] items-start">
-          <div className="space-y-4">
-            <div className="overflow-hidden rounded-3xl border-2 border-green-500/25 bg-zinc-950 shadow-2xl">
-              {release.coverUrl ? (
-                <img
-                  src={release.coverUrl}
-                  alt={release.title}
-                  className="aspect-square w-full object-cover"
-                />
-              ) : (
-                <div className="aspect-square flex items-center justify-center bg-gradient-to-br from-green-950 to-black text-6xl">
-                  ♪
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <InfoCard
-                label="Format"
-                value={product.itemType || "DIGITAL"}
-              />
-
-              <InfoCard
-                label="Availability"
-                value={
-                  isPhysical
-                    ? Number(product.stock || 0) > 0
-                      ? `${product.stock} in stock`
-                      : "Out of stock"
-                    : "Digital"
-                }
-              />
-            </div>
-          </div>
-
-          <div className="rounded-3xl border border-green-500/20 bg-black/70 backdrop-blur-md p-6 sm:p-8 shadow-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-green-500 px-3 py-1 text-xs font-black uppercase text-black">
-                {release.type || "Release"}
-              </span>
-
-              {release.featured && (
-                <span className="rounded-full border border-green-400/40 bg-green-950/60 px-3 py-1 text-xs font-black uppercase text-green-300">
-                  Featured Project
-                </span>
-              )}
-            </div>
-
-            <h1 className="mt-5 text-4xl sm:text-6xl font-black leading-tight">
-              {release.title}
-            </h1>
-
-            <p className="mt-3 text-xl text-white/65">
-              {release.artist?.isProfilePublished ? <Link className="underline underline-offset-4 hover:text-emerald-300" href={`/music/artists/${encodeURIComponent(release.artist.slug || release.artist.id)}`}>{release.artist.name}</Link> : release.artist?.name || "Unknown Artist"}
-            </p>
-
-            {release.description && (
-              <p className="mt-7 text-base sm:text-lg leading-8 text-zinc-300 whitespace-pre-line">
-                {release.description}
-              </p>
-            )}
-
-            {release.packageNote && <section className="mt-7 rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-5"><h2 className="text-lg font-black text-emerald-300">The RAF edition</h2><p className="mt-2 whitespace-pre-line leading-7 text-zinc-300">{release.packageNote}</p></section>}
-            {hubLinks(release.standardLinks).length > 0 && <nav aria-label="Standard release on other platforms" className="mt-7"><h2 className="text-sm font-bold text-zinc-300">Listen / watch elsewhere</h2><div className="mt-3 flex flex-wrap gap-3">{hubLinks(release.standardLinks).map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" className="rounded-full border border-white/20 px-4 py-2 text-sm font-bold hover:border-emerald-400">{link.label} ↗</a>)}</div></nav>}
-            <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <InfoCard
-                label="Genre"
-                value={
-                  release.genre?.trim() || "Not provided"
-                }
-              />
-
-              <InfoCard
-                label="Release Date"
-                value={formatDate(release.releaseDate)}
-              />
-
-              <InfoCard
-                label="Catalogue No."
-                value={
-                  release.catalogNo?.trim() ||
-                  "Not provided"
-                }
-              />
-
-              <InfoCard
-                label="Tracks"
-                value={String(orderedSongs.length)}
-              />
-            </div>
-
-            <div className="mt-8 flex flex-col sm:flex-row sm:items-center gap-4 border-t border-white/10 pt-6">
-              <div className="flex-1">
-                <p className="text-xs uppercase tracking-[0.2em] text-green-400 font-black">
-                  {isPhysical
-                    ? "Physical Release"
-                    : "Full Digital Release"}
-                </p>
-
-                <p className="mt-1 text-3xl font-black">
-                  {formatPrice(product.price)}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={!available}
-                onClick={addReleaseToCart}
-                className="rounded-full bg-green-500 px-7 py-3.5 font-black text-black transition hover:bg-green-400 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
-              >
-                {!available
-                  ? "Out of Stock"
-                  : added
-                    ? "Added to Cart ✓"
-                    : isPhysical
-                      ? "Buy Physical Release"
-                      : "Buy Full Release"}
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="mt-12 rounded-3xl border border-white/10 bg-black/75 p-5 sm:p-8">
-          <div className="border-b border-white/10 pb-5">
-            <p className="text-sm font-black uppercase tracking-[0.2em] text-green-400">
-              Release Audio
-            </p>
-
-            <h2 className="mt-1 text-3xl sm:text-4xl font-black">
-              Track List
-            </h2>
-          </div>
-
-          {orderedSongs.length ? (
-            <div className="mt-5 divide-y divide-white/10">
-              {orderedSongs.map((song, index) => (
-                <article
-                  key={song.id}
-                  className="py-5"
-                >
-                  <div className="grid gap-4 lg:grid-cols-[48px_1fr_auto] lg:items-center">
-                    <div className="text-2xl font-black text-green-400 font-mono">
-                      {String(
-                        trackNumberFromAudioUrl(
-                          song.audioUrl
-                        ) ??
-                          song.trackNo ??
-                          index + 1
-                      ).padStart(2, "0")}
-                    </div>
-
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-black">
-                        <Link href={musicTrackPath(song.id)} className="underline decoration-white/30 underline-offset-4 hover:text-emerald-300">{song.title}</Link>
-                      </h3>
-
-                      <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-zinc-400">
-                        <span>
-                          {song.artist?.name ||
-                            release.artist?.name ||
-                            "Artist"}
-                        </span>
-
-                        <span>
-                          {formatDuration(song.duration)}
-                        </span>
-
-                        {song.isrc && (
-                          <span className="font-mono">
-                            ISRC: {song.isrc}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 lg:justify-end">
-                      <Link href={musicTrackPath(song.id)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-bold hover:border-emerald-400">Track page &amp; downloads</Link>
-                      {song.audioUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            playSongPreview(
-                              song,
-                              orderedSongs
-                            )
-                          }
-                          className="rounded-full border border-white/20 bg-white/5 px-5 py-2.5 text-sm font-black uppercase text-white transition hover:border-green-400 hover:bg-white/10"
-                        >
-                          Play Preview
-                        </button>
-                      )}
-
-                      {song.sellIndividually &&
-                      Number(song.price ?? 0) > 0 ? (
-                        <>
-                          <p className="font-black text-green-300">
-                            {formatPrice(song.price)}
-                          </p>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              addTrackToCart(song)
-                            }
-                            className="rounded-full bg-green-500 px-5 py-2.5 text-sm font-black uppercase text-black transition hover:bg-green-400"
-                          >
-                            {addedTrackId === song.id
-                              ? "Added ✓"
-                              : "Buy Track"}
-                          </button>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-6 text-zinc-500">
-              No tracks have been added to this release yet.
-            </p>
-          )}
-        </section>
-        <ReleaseDownloadOptions releaseId={product.releaseId} />
-        <MusicExtras releaseId={product.releaseId} returnTo={`/music/${encodeURIComponent(product.releaseId)}`} title="Artwork, videos & extras" />
-      </div>
-    </main>
-  );
+    {(links.length > 0 || (single && release.description) || release.packageNote) && <section className="mt-10 grid gap-6 border-t border-white/15 pt-8 md:grid-cols-2">{single && release.description && <p className="whitespace-pre-line text-base leading-8 text-zinc-300">{release.description}</p>}{release.packageNote && <div><h2 className="text-lg font-bold">About this edition</h2><p className="mt-3 whitespace-pre-line text-base leading-7 text-zinc-300">{release.packageNote}</p></div>}{links.length > 0 && <nav aria-label="Listen on other platforms"><h2 className="text-base font-bold text-zinc-300">Also available on</h2><div className="mt-4 flex flex-wrap gap-3">{links.map(link => <a href={link.url} key={link.url} target="_blank" rel="noopener noreferrer" className="rounded-full border border-white/20 px-4 py-3 text-sm font-semibold hover:border-emerald-300">{link.label}</a>)}</div></nav>}</section>}
+    <MusicExtras releaseId={release.id} returnTo={`/music/${encodeURIComponent(release.id)}`} title="Artwork, videos & extras" />
+  </div></MusicHubFrame>;
 }

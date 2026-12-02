@@ -11,11 +11,12 @@ export const getPublicMusicTrack = cache(async (id: string) => {
     where: { id, release: { product: { is: PUBLIC_CATALOGUE_WHERE } } },
     select: {
       id: true, title: true, audioUrl: true, duration: true, isrc: true,
-      trackNo: true, price: true, sellIndividually: true,
+      trackNo: true, price: true, sellIndividually: true, promoVideoUrl: true, coverUrl: true,
       artist: { select: { id: true, name: true, slug: true, isProfilePublished: true } },
       release: {
         select: {
-          id: true, title: true, coverUrl: true, genre: true, releaseDate: true,
+          id: true, title: true, type: true, coverUrl: true, genre: true, releaseDate: true,
+          songs: { select: { id: true, title: true, trackNo: true }, orderBy: { trackNo: "asc" } },
           standardLinks: true, _count: { select: { songs: true } },
           product: { select: { id: true, price: true, itemType: true, stock: true } },
         },
@@ -78,4 +79,18 @@ export async function getMusicTrackPurchase(userId: string, songId: string) {
     resolveTrackFile: (format?: string | null) => chooseMusicFile(song.downloadFiles, song.fileUrl, "track", format),
     returnTo: musicTrackPath(songId),
   };
+}
+
+// Only link recordings with an explicit identity match; never merge purchases by title.
+export async function getOtherMusicAppearances(track: PublicMusicTrack) {
+  if (!track.isrc?.trim() && !track.audioUrl) return [];
+  return prisma.song.findMany({
+    where: {
+      id: { not: track.id }, artistId: track.artist.id, releaseId: { not: track.release.id },
+      release: { product: { is: PUBLIC_CATALOGUE_WHERE } },
+      ...(track.isrc?.trim() ? { OR: [{ isrc: { equals: track.isrc, mode: "insensitive" as const } }, { isrc: { equals: track.isrc.trim(), mode: "insensitive" as const } }] } : { audioUrl: track.audioUrl }),
+    },
+    select: { id: true, title: true, release: { select: { id: true, title: true, type: true, coverUrl: true } } },
+    orderBy: { createdAt: "desc" }, take: 6,
+  });
 }

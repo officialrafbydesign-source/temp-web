@@ -1,5 +1,7 @@
 "use client";
 
+import { normalizeDigitalMusicCart } from "@/lib/musicPresentation";
+
 import {
   createContext,
   useContext,
@@ -22,6 +24,7 @@ export type CartItem = {
   releaseId?: string;
   musicProductId?: string;
   songId?: string;
+  preferredFormat?: "mp3" | "wav";
   purchaseType?: "track";
   itemType?: string;
 
@@ -71,7 +74,7 @@ export function CartProvider({
         const parsedCart = JSON.parse(savedCart);
 
         if (Array.isArray(parsedCart)) {
-          setCart(parsedCart);
+          setCart(normalizeDigitalMusicCart(parsedCart));
         }
       }
     } catch (error) {
@@ -103,8 +106,12 @@ export function CartProvider({
           i.licenseId === item.licenseId
       );
 
+      if (existing && item.type === "music" && item.itemType !== "PHYSICAL") {
+        return prev.map(i => i === existing ? { ...i, ...item, quantity: 1, preferredFormat: item.preferredFormat || i.preferredFormat || "mp3" } : i);
+      }
+
       if (existing) {
-        if (item.type === "beat") {
+        if (item.type === "beat" || (item.type === "music" && item.itemType !== "PHYSICAL")) {
           return prev;
         }
 
@@ -123,7 +130,7 @@ export function CartProvider({
         {
           ...item,
           quantity:
-            item.type === "beat"
+            item.type === "beat" || (item.type === "music" && item.itemType !== "PHYSICAL")
               ? 1
               : Math.max(1, item.quantity),
         },

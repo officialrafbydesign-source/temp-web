@@ -102,6 +102,7 @@ export default function CartPage() {
             <div className="space-y-5">
               {cart.map((item) => {
                 const isBeat = item.type === "beat";
+                const isDigitalMusic = item.type === "music" && item.itemType !== "PHYSICAL";
 
                 return (
                   <div
@@ -126,6 +127,7 @@ export default function CartPage() {
                           £{item.price.toFixed(2)} × {item.quantity}
                         </p>
 
+                        {item.type === "music" && item.itemType !== "PHYSICAL" && <p className="mt-2 text-sm text-zinc-600">Preferred format: {(item.preferredFormat || "mp3").toUpperCase()}. Both available formats remain included.</p>}
                         {item.variant && (
                           <p className="text-sm sm:text-base text-zinc-600 break-words mt-1">
                             {item.variant}
@@ -137,7 +139,7 @@ export default function CartPage() {
                             <button
                               type="button"
                               aria-label={`Decrease quantity for ${item.title}`}
-                              disabled={isBeat || item.quantity <= 1}
+                              disabled={isBeat || isDigitalMusic || item.quantity <= 1}
                               onClick={() =>
                                 updateQuantity(
                                   item.id,
@@ -158,7 +160,7 @@ export default function CartPage() {
                             <button
                               type="button"
                               aria-label={`Increase quantity for ${item.title}`}
-                              disabled={isBeat}
+                              disabled={isBeat || isDigitalMusic}
                               onClick={() =>
                                 updateQuantity(
                                   item.id,

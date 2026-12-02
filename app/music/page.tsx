@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
-import ArtistDirectory from "@/components/music/ArtistDirectory";
 import { useAudioStore } from "@/lib/audioStore";
 import { useCart } from "@/app/context/CartContext";
 import { sanitizeCloudinaryUrl } from "@/lib/utils";
@@ -414,7 +413,7 @@ export default function MusicPage() {
       </div>
 
       <div className="mx-auto max-w-[1800px] px-4 pt-6 md:px-8 lg:px-12">
-        <ArtistDirectory compact />
+
         {loading && <p role="status" className="mt-5 rounded-xl bg-black/80 p-4">Loading releases…</p>}
         {loadError && <p role="alert" className="mt-5 rounded-xl border border-red-700 bg-black/80 p-4">Music could not be loaded. Please refresh to try again.</p>}
         {!loading && !loadError && releases.length === 0 && <p className="mt-5 rounded-xl bg-black/80 p-4">New releases will appear here when they are available.</p>}

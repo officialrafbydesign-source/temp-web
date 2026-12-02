@@ -40,6 +40,7 @@ function getSiteUrl() {
 class CheckoutError extends Error {}
 
 type CartItem = {
+  preferredFormat?: "mp3" | "wav";
   id: string;
 
   type:
@@ -70,6 +71,7 @@ type CartItem = {
 };
 
 type VerifiedCartItem = {
+  preferredFormat?: "mp3" | "wav";
   productType: ProductType;
   productId: string;
   beatId?: string;
@@ -219,6 +221,8 @@ async function verifyCartItem(
   }
 
   if (item.type === "music") {
+    if (item.preferredFormat !== undefined && item.preferredFormat !== "mp3" && item.preferredFormat !== "wav") throw new CheckoutError("Choose MP3 or WAV as your download preference.");
+    const preferredFormat = item.preferredFormat || "mp3";
     const isTrack =
       item.purchaseType ===
         "track" ||
@@ -254,6 +258,7 @@ async function verifyCartItem(
       }
 
       return {
+        preferredFormat,
         productType:
           ProductType.music,
 
@@ -268,8 +273,7 @@ async function verifyCartItem(
             song.price
           ),
 
-        quantity:
-          requestedQuantity,
+        quantity: 1,
 
         image:
           getStripeImage(
@@ -342,6 +346,7 @@ async function verifyCartItem(
     }
 
     return {
+      preferredFormat: requiresShipping ? undefined : preferredFormat,
       productType:
         ProductType.music,
 
@@ -356,8 +361,7 @@ async function verifyCartItem(
           musicProduct.price
         ),
 
-      quantity:
-        requestedQuantity,
+      quantity: requiresShipping ? requestedQuantity : 1,
 
       image:
         getStripeImage(
@@ -793,6 +797,7 @@ export async function POST(
                     item.variantId ||
                     null,
 
+                  preferredFormat: item.preferredFormat || null,
                   title:
                     item.title,
 
@@ -821,6 +826,7 @@ export async function POST(
             product_data: {
               name:
                 item.title,
+              ...(item.preferredFormat ? { description: `Preferred download: ${item.preferredFormat.toUpperCase()}. Both available formats included.` } : {}),
 
               ...(item.image
                 ? {

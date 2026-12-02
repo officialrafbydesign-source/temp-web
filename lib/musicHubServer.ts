@@ -7,7 +7,7 @@ import { PUBLIC_CATALOGUE_WHERE } from "@/lib/catalogueVisibility";
 import { canAccessExtra, MusicInputError, type HubExtra, type SubmissionData } from "@/lib/musicHub";
 
 export const PUBLIC_SONG_SELECT = {
-  id: true, title: true, duration: true, audioUrl: true, isrc: true,
+  id: true, title: true, duration: true, audioUrl: true, promoVideoUrl: true, coverUrl: true, isrc: true,
   trackNo: true, price: true, sellIndividually: true, artistId: true, releaseId: true,
 } as const;
 export const PUBLIC_ARTIST_SELECT = {

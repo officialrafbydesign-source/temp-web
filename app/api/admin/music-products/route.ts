@@ -1,3 +1,4 @@
+import { promoMedia, publicMusicMediaUrl } from "@/lib/musicPresentation";
 import { Prisma } from "@prisma/client";
 import { musicProductError } from "@/lib/musicProductErrors";
 import { musicDownloadFilesInput } from "@/lib/musicDownloadFiles";
@@ -304,6 +305,8 @@ function normaliseTracks(
 
             audioUrl,
             fileUrl,
+            promoVideoUrl: track.promoVideoUrl === undefined ? undefined : cleanOptionalString(track.promoVideoUrl),
+            coverUrl: track.coverUrl === undefined ? undefined : cleanOptionalString(track.coverUrl),
 
             isrc:
               cleanOptionalString(
@@ -392,6 +395,8 @@ function validateProductInput(
   try {
     if (body.downloadFiles !== undefined) musicDownloadFilesInput(body.downloadFiles, "release");
     if (Array.isArray(body.tracks)) for (const track of body.tracks) {
+      if (track?.promoVideoUrl && !promoMedia(track.promoVideoUrl)) throw new Error("Use a public MP4/WebM or YouTube URL for the promo clip, not a private download link.");
+      if (track?.coverUrl && !publicMusicMediaUrl(track.coverUrl)) throw new Error("Use a public image URL for track artwork.");
       if (track?.downloadFiles !== undefined) musicDownloadFilesInput(track.downloadFiles, "track");
     }
   } catch (error) {

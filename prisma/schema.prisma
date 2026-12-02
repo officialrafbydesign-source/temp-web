@@ -222,6 +222,8 @@ model Song {
   id               String  @id @default(cuid())
   title            String
   duration         Int?
+  promoVideoUrl    String?
+  coverUrl         String?
   audioUrl         String?
   fileUrl          String?
   downloadFiles    Json?
@@ -569,6 +571,7 @@ model OrderItem {
   licenseId   String?
   variantId   String?
 
+  preferredFormat String?
   title      String
   unitAmount Int
   quantity   Int    @default(1)
