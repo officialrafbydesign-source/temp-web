@@ -88,3 +88,23 @@ export function recordingPromoUrl(track: PromoRecording, siblings: readonly Prom
   candidates.sort((a,b) => exact(a) - exact(b) || (Number(a.trackNo) || Number.MAX_SAFE_INTEGER) - (Number(b.trackNo) || Number.MAX_SAFE_INTEGER));
   return candidates[0]?.promoVideoUrl || null;
 }
+
+type MediaRecording = PromoRecording & { id?: string; artistId?: string; musicVideoUrl?: string | null };
+export function recordingMediaFamily(title: string, artistName = ""): string {
+  const family = recordingPromoFamily(title);
+  // Explicitly authorised exception: Trexx's Journey and Journey Remix share media.
+  return artistName.trim().toLowerCase() === "trexx" && ["journey", "journey remix", "journey (remix)"].includes(family) ? "journey" : family;
+}
+export function recordingMediaUrls(track: MediaRecording, candidates: readonly MediaRecording[], artistName = "") {
+  const family = recordingMediaFamily(track.title, artistName);
+  const exact = recordingPromoFamily(track.title);
+  const donors = candidates.filter(item => (!track.artistId || !item.artistId || track.artistId === item.artistId) && recordingMediaFamily(item.title, artistName) === family).slice().sort((a,b) => {
+    const priority = (item: MediaRecording) => {
+      const title = item.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+      return title === exact ? 0 : title === family ? 1 : 2;
+    };
+    return priority(a)-priority(b) || (Number(a.trackNo)||Number.MAX_SAFE_INTEGER)-(Number(b.trackNo)||Number.MAX_SAFE_INTEGER) || (a.id || "").localeCompare(b.id || "");
+  });
+  const resolve = (field: "promoVideoUrl" | "musicVideoUrl") => track[field]?.trim() ? track[field]! : donors.find(item => promoMedia(item[field]))?.[field] || null;
+  return { promoVideoUrl: resolve("promoVideoUrl"), musicVideoUrl: resolve("musicVideoUrl") };
+}

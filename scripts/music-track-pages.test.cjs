@@ -25,6 +25,7 @@ const db = {
       assert.deepEqual(args.where.release.product.is, { isPublished: true, deletedAt: null });
       return state.published && !state.deleted && args.where.id === 'track-a' ? state.publicTrack : null;
     },
+    findMany: async args => { state.calls.push({ key: 'song.findMany', args }); return []; },
     findUnique: async args => {
       state.calls.push({ key: 'song.findUnique', args });
       return args.where.id === 'track-a' ? { id: 'track-a', fileUrl: state.songKey, release: { product: { id: 'product-a', itemType: state.itemType, fileUrl: state.releaseKey } } } : null;

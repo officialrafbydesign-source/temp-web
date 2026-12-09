@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { PUBLIC_CATALOGUE_WHERE } from "@/lib/catalogueVisibility";
 import { musicTrackPath } from "@/lib/musicTrackLinks";
 import { chooseMusicFile, musicDownloadChoices } from "@/lib/musicDownloadFiles";
+import { withSharedMusicMedia } from "@/lib/musicMediaServer";
 
 // Select public fields explicitly. Private download keys never enter page props.
 export const getPublicMusicTrack = cache(async (id: string) => {
-  return prisma.song.findFirst({
+  const track = await prisma.song.findFirst({
     where: { id, release: { product: { is: PUBLIC_CATALOGUE_WHERE } } },
     select: {
       id: true, title: true, audioUrl: true, duration: true, isrc: true,
@@ -16,13 +17,16 @@ export const getPublicMusicTrack = cache(async (id: string) => {
       release: {
         select: {
           id: true, title: true, type: true, coverUrl: true, genre: true, releaseDate: true,
-          songs: { select: { id: true, title: true, trackNo: true, promoVideoUrl: true }, orderBy: { trackNo: "asc" } },
+          songs: { select: { id: true, title: true, artistId: true, trackNo: true, promoVideoUrl: true, musicVideoUrl: true }, orderBy: { trackNo: "asc" } },
           standardLinks: true, _count: { select: { songs: true } },
           product: { select: { id: true, price: true, itemType: true, stock: true } },
         },
       },
     },
   });
+  if (!track) return null;
+  const [media] = await withSharedMusicMedia([track, ...(track.release.songs || []).filter(song => song.id !== track.id && song.artistId === track.artist.id)], track.artist);
+  return { ...track, promoVideoUrl: media.promoVideoUrl || null, musicVideoUrl: media.musicVideoUrl || null };
 });
 
 export type PublicMusicTrack = NonNullable<Awaited<ReturnType<typeof getPublicMusicTrack>>>;

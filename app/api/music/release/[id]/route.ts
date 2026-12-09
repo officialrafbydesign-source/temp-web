@@ -2,6 +2,7 @@ import { PUBLIC_CATALOGUE_WHERE, isPublicCatalogueItem } from "@/lib/catalogueVi
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_ARTIST_SELECT } from "@/lib/musicHubServer";
+import { withSharedMusicMedia } from "@/lib/musicMediaServer";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ export async function GET(
               select: {
                 id: true,
                 title: true,
+                artistId: true,
                 duration: true,
                 audioUrl: true,
                 promoVideoUrl: true,
@@ -76,7 +78,8 @@ export async function GET(
     }
 
     // The paid full-release download file is intentionally excluded.
-    return NextResponse.json(product);
+    const songs = await withSharedMusicMedia(product.release.songs, product.release.artist);
+    return NextResponse.json({ ...product, release: { ...product.release, songs } });
   } catch (error) {
     console.error("GET /api/music/release/[id] error:", error);
 
