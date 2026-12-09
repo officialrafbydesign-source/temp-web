@@ -59,3 +59,32 @@ export function musicDuration(seconds?: number | null) {
   return seconds && seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "";
 }
 export const musicPrice = (price: number) => new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(price);
+
+// A separate optional field preserves the track's existing promo URL.
+export function musicVideoUrlInput(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > 2048 || !promoMedia(value.trim())) throw new Error("Use a public MP4/WebM or YouTube URL for the music video.");
+  return value.trim();
+}
+
+// Only known suffix labels belong to one single's promo family. Different song names
+// (including Remix titles) never inherit merely because they share a release.
+export function recordingPromoFamily(title: string): string {
+  let value = title.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const label = "(?:radio\\s+edit|edit|instrumental|a\\s?cap+p?ella|acapella|extended(?:\\s+version)?|original(?:\\s+version)?|clean(?:\\s+version)?|explicit(?:\\s+version)?)";
+  const bracket = new RegExp("\\s*[\\[(]\\s*" + label + "\\s*[\\])]\\s*$", "i");
+  const suffix = new RegExp("(?:\\s+[-–—:]\\s*|\\s+)" + label + "$", "i");
+  for (;;) { const next = value.replace(bracket, "").replace(suffix, "").trim(); if (!next || next === value) break; value = next; }
+  return value.toLowerCase();
+}
+type PromoRecording = { title: string; promoVideoUrl?: string | null; trackNo?: number | string | null };
+export function recordingPromoUrl(track: PromoRecording, siblings: readonly PromoRecording[], single: boolean): string | null {
+  if (track.promoVideoUrl?.trim()) return track.promoVideoUrl;
+  if (!single) return null;
+  const family = recordingPromoFamily(track.title);
+  const candidates = siblings.filter(item => recordingPromoFamily(item.title) === family && promoMedia(item.promoVideoUrl));
+  const exact = (item: PromoRecording) => item.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase() === family ? 0 : 1;
+  candidates.sort((a,b) => exact(a) - exact(b) || (Number(a.trackNo) || Number.MAX_SAFE_INTEGER) - (Number(b.trackNo) || Number.MAX_SAFE_INTEGER));
+  return candidates[0]?.promoVideoUrl || null;
+}

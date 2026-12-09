@@ -55,6 +55,7 @@ export async function GET(
                 duration: true,
                 audioUrl: true,
                 promoVideoUrl: true,
+                musicVideoUrl: true,
                 coverUrl: true,
                 isrc: true,
                 trackNo: true,

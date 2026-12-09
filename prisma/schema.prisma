@@ -223,6 +223,7 @@ model Song {
   title            String
   duration         Int?
   promoVideoUrl    String?
+  musicVideoUrl    String?
   coverUrl         String?
   audioUrl         String?
   fileUrl          String?

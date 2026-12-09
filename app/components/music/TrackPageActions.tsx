@@ -77,9 +77,9 @@ export default function TrackPageActions({ track }: { track: TrackPageActionData
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {access?.trackDownloads?.map(file => <a key={file.format} href={file.url} className={`${button} bg-emerald-400 text-black hover:bg-emerald-300`}>Download {file.label}{file.bytes ? ` · ${musicFileSize(file.bytes)}` : ""}</a>)}
         {access?.releaseDownloads?.map(file => <a key={file.format} href={file.url} className={`${button} border border-emerald-400/50 text-emerald-200 hover:bg-emerald-950`}>Download {file.label}{file.bytes ? ` · ${musicFileSize(file.bytes)}` : ""}</a>)}
-        {!access?.owned && trackPurchase && <button type="button" onClick={buyTrack} className={`${button} bg-emerald-400 text-black hover:bg-emerald-300`}>Buy {single ? "this version" : "track"} · {gbp(Number(track.price))}</button>}
+        {!access?.owned && trackPurchase && <button type="button" onClick={buyTrack} className={`${button} bg-emerald-400 text-black hover:bg-emerald-300`}>{single ? "Purchase track" : "Buy track"} · {gbp(Number(track.price))}</button>}
         {!access?.ownsRelease && (!trackPurchase || multiple) && <button type="button" onClick={buyRelease} disabled={!releaseAvailable} className={`${button} border border-white/25 hover:bg-white/10 disabled:opacity-50`}>
-          {!releaseAvailable ? "Physical release out of stock" : `${physical ? "Buy physical release" : single && multiple ? "Buy all versions" : "Buy full release"} · ${gbp(track.product.price)}`}
+          {!releaseAvailable ? "Physical release out of stock" : `${physical ? "Buy physical release" : single && multiple ? "Purchase all" : "Buy full release"} · ${gbp(track.product.price)}`}
         </button>}
       </div>
       {trackPurchase && multiple && !access?.owned && <p className="text-sm leading-6 text-zinc-400">This purchase includes the selected recording. {single ? "Choose all versions to get every recording in this single." : "Choose the full release to get the project’s other tracks."}</p>}

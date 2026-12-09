@@ -1,6 +1,6 @@
 import { musicDownloadFilesInput, type MusicDownloadFiles } from "./musicDownloadFiles";
 
-export type AdminMusicTrack = { id?: string; trackNo: string; title: string; duration: string; promoVideoUrl: string; coverUrl: string; audioUrl: string; fileUrl: string; downloadFiles: MusicDownloadFiles; isrc: string; price: string; sellIndividually: boolean };
+export type AdminMusicTrack = { id?: string; trackNo: string; title: string; duration: string; promoVideoUrl: string; musicVideoUrl: string; coverUrl: string; audioUrl: string; fileUrl: string; downloadFiles: MusicDownloadFiles; isrc: string; price: string; sellIndividually: boolean };
 export type AdminMusicDraft = {
   editingId: string | null; copyingTitle: string | null;
   title: string; artist: string; price: string; coverUrl: string; stock: string;
@@ -24,7 +24,7 @@ export function readAdminMusicDraft(raw: string | null, now = Date.now()): Admin
     if (!Array.isArray(draft.tracks) || draft.tracks.length > 500) return null;
     const tracks: AdminMusicTrack[] = draft.tracks.map((track: any) => {
       if (!track || !trackFields.every(key => isText(track[key])) || typeof track.sellIndividually !== "boolean" || (track.id !== undefined && !isText(track.id))) throw new Error("Invalid track draft");
-      return { ...(track.id ? { id: track.id } : {}), ...Object.fromEntries(trackFields.map(key => [key, track[key]])), promoVideoUrl: typeof track.promoVideoUrl === "string" ? track.promoVideoUrl : "", coverUrl: typeof track.coverUrl === "string" ? track.coverUrl : "", sellIndividually: track.sellIndividually, downloadFiles: musicDownloadFilesInput(track.downloadFiles, "track") } as AdminMusicTrack;
+      return { ...(track.id ? { id: track.id } : {}), ...Object.fromEntries(trackFields.map(key => [key, track[key]])), promoVideoUrl: typeof track.promoVideoUrl === "string" ? track.promoVideoUrl : "", musicVideoUrl: typeof track.musicVideoUrl === "string" ? track.musicVideoUrl : "", coverUrl: typeof track.coverUrl === "string" ? track.coverUrl : "", sellIndividually: track.sellIndividually, downloadFiles: musicDownloadFilesInput(track.downloadFiles, "track") } as AdminMusicTrack;
     });
     return { ...Object.fromEntries(stringFields.map(key => [key, draft[key]])), editingId: draft.editingId, copyingTitle: draft.copyingTitle, type: draft.type, musicType: draft.musicType, releaseDownloads: musicDownloadFilesInput(draft.releaseDownloads, "release"), tracks } as AdminMusicDraft;
   } catch { return null; }

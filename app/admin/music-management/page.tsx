@@ -19,6 +19,7 @@ type Track = {
   title: string;
   duration: string;
   promoVideoUrl: string;
+  musicVideoUrl: string;
   coverUrl: string;
   audioUrl: string;
   fileUrl: string;
@@ -33,6 +34,7 @@ const emptyTrack = (trackNo = 1): Track => ({
   title: "",
   duration: "",
   promoVideoUrl: "",
+  musicVideoUrl: "",
   coverUrl: "",
   audioUrl: "",
   fileUrl: "",
@@ -324,6 +326,7 @@ export default function MusicManagementPage() {
             title: song.title || "",
             duration: song.duration ? String(song.duration) : "",
             promoVideoUrl: song.promoVideoUrl || "",
+            musicVideoUrl: song.musicVideoUrl || "",
             coverUrl: song.coverUrl || "",
             audioUrl: song.audioUrl || "",
             fileUrl: song.fileUrl || "",
@@ -680,7 +683,8 @@ export default function MusicManagementPage() {
                         <input className="w-full border border-zinc-200 p-2.5 rounded-lg text-sm bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all" placeholder="Public preview or streaming URL" value={track.audioUrl} onChange={(e) => updateTrack(index, "audioUrl", e.target.value)} />
                       </div>
                       <div className="md:col-span-4 grid gap-4 md:grid-cols-2">
-                        <div><label htmlFor={`promo-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Promo clip URL (16:9)</label><input id={`promo-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="Public MP4/WebM or YouTube URL, or music/promo clips/file.mp4" value={track.promoVideoUrl} onChange={e => updateTrack(index, "promoVideoUrl", e.target.value)} /><p className="mt-1 text-sm text-zinc-500">Use a public H.264 MP4, WebM or YouTube clip. You can also paste its raf-media key, for example music/promo clips/Crunchtime Promo Clip.mp4. Artwork appears until a clip is added.</p></div>
+                        <div><label htmlFor={`music-video-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Music video URL (optional)</label><input id={`music-video-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="YouTube or public MP4/WebM music video URL" value={track.musicVideoUrl} onChange={e => updateTrack(index, "musicVideoUrl", e.target.value)} /><p className="mt-1 text-sm text-zinc-500">A full music video appears first, with the existing promo clip underneath. Leave blank to keep the current promo-only display. Add videos only to the intended recording(s).</p></div>
+                        <div><label htmlFor={`promo-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Promo clip URL (16:9)</label><input id={`promo-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="Public MP4/WebM or YouTube URL, or music/promo clips/file.mp4" value={track.promoVideoUrl} onChange={e => updateTrack(index, "promoVideoUrl", e.target.value)} /><p className="mt-1 text-sm text-zinc-500">Use a public H.264 MP4, WebM or YouTube clip. You can also paste its raf-media key, for example music/promo clips/Crunchtime Promo Clip.mp4. {musicType === "single" ? "For singles, add the shared clip to the main recording. Blank variation fields reuse it; differently named songs need their own clip. A saved per-track clip takes priority." : "Artwork appears until a clip is added."}</p></div>
                         <div><label htmlFor={`track-cover-${index}`} className="mb-1 block text-sm font-semibold text-zinc-600">Track artwork URL (optional)</label><input id={`track-cover-${index}`} className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-base" placeholder="Leave blank to use the release cover" value={track.coverUrl} onChange={e => updateTrack(index, "coverUrl", e.target.value)} /></div>
                       </div>
 

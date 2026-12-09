@@ -11,12 +11,12 @@ export const getPublicMusicTrack = cache(async (id: string) => {
     where: { id, release: { product: { is: PUBLIC_CATALOGUE_WHERE } } },
     select: {
       id: true, title: true, audioUrl: true, duration: true, isrc: true,
-      trackNo: true, price: true, sellIndividually: true, promoVideoUrl: true, coverUrl: true,
+      trackNo: true, price: true, sellIndividually: true, promoVideoUrl: true, musicVideoUrl: true, coverUrl: true,
       artist: { select: { id: true, name: true, slug: true, isProfilePublished: true } },
       release: {
         select: {
           id: true, title: true, type: true, coverUrl: true, genre: true, releaseDate: true,
-          songs: { select: { id: true, title: true, trackNo: true }, orderBy: { trackNo: "asc" } },
+          songs: { select: { id: true, title: true, trackNo: true, promoVideoUrl: true }, orderBy: { trackNo: "asc" } },
           standardLinks: true, _count: { select: { songs: true } },
           product: { select: { id: true, price: true, itemType: true, stock: true } },
         },

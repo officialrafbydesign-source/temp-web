@@ -8,16 +8,16 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAudioStore } from "@/lib/audioStore";
 import MusicHubFrame from "@/components/music/MusicHubFrame";
-import TrackPromoMedia from "@/components/music/TrackPromoMedia";
+import TrackVideoMedia from "@/components/music/TrackVideoMedia";
 import TrackVersionCarousel from "@/components/music/TrackVersionCarousel";
 import TrackPageActions from "@/components/music/TrackPageActions";
 import ReleasePurchaseActions from "@/components/music/ReleasePurchaseActions";
 import MusicExtras from "@/components/music/MusicExtras";
 import { hubLinks } from "@/lib/musicHub";
 import { musicTrackPath } from "@/lib/musicTrackLinks";
-import { musicDuration, musicPrice, orderedRecordingVersions } from "@/lib/musicPresentation";
+import { musicDuration, musicPrice, orderedRecordingVersions, recordingPromoUrl } from "@/lib/musicPresentation";
 
-type Song = { id: string; title: string; trackNo?: number | null; duration?: number | null; audioUrl: string | null; promoVideoUrl?: string | null; coverUrl?: string | null; price: number | null; sellIndividually: boolean };
+type Song = { id: string; title: string; trackNo?: number | null; duration?: number | null; audioUrl: string | null; promoVideoUrl?: string | null; musicVideoUrl?: string | null; coverUrl?: string | null; price: number | null; sellIndividually: boolean };
 type Product = { id: string; price: number; itemType: string; stock: number | null; release: { id: string; title: string; type: string; coverUrl: string | null; description?: string | null; genre?: string | null; releaseDate?: string | null; catalogNo?: string | null; standardLinks?: unknown; packageNote?: string | null; artist: { id: string; name: string; slug?: string | null; isProfilePublished?: boolean }; songs: Song[] } };
 
 export default function MusicReleaseDetailPage() {
@@ -72,7 +72,7 @@ export default function MusicReleaseDetailPage() {
     {single && selected ? <>
       {songs.length > 1 && <TrackVersionCarousel tracks={songs} selectedId={selected.id} coverUrl={release.coverUrl} onSelect={id => { if (selected.id !== id) pause(); setSelectedId(id); }} />}
       <section className="grid items-start gap-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-label="Selected recording">
-        <TrackPromoMedia key={selected.id} title={selected.title} promoUrl={selected.promoVideoUrl} artwork={selected.coverUrl || release.coverUrl} />
+        <TrackVideoMedia key={selected.id} title={selected.title} musicVideoUrl={selected.musicVideoUrl} promoUrl={recordingPromoUrl(selected, songs, single)} artwork={selected.coverUrl || release.coverUrl} />
         <div className="min-w-0 rounded-2xl border border-white/15 bg-black/60 p-5 sm:p-7"><p className="text-sm font-bold uppercase tracking-wider text-emerald-200">Selected track</p><h2 className="mt-3 break-words text-2xl font-black sm:text-3xl">{selected.title}</h2><p className="mt-2 text-sm text-zinc-400">Selected recording{musicDuration(selected.duration) ? ` · ${musicDuration(selected.duration)}` : ""}</p>
           <TrackPageActions key={selected.id} track={{ ...selected, artistName: artist?.name || "", release: { id: release.id, title: release.title, coverUrl: release.coverUrl, type: release.type, songCount: songs.length }, product }} />
         </div>
