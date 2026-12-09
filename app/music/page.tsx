@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/layout/PageHeader";
 
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
@@ -377,19 +378,10 @@ export default function MusicPage() {
       }}
     >
       {/* 1. HEADER */}
-      <header className="w-full bg-black/80 border-b-4 border-black backdrop-blur-md">
-        <div className="max-w-[1800px] mx-auto px-6 lg:px-12 py-8 text-center">
-          <h1 className="font-raf text-4xl md:text-6xl tracking-wider uppercase text-white">
-            RAF MUSIC STORE
-          </h1>
-          <p className="mt-3 text-[10px] sm:text-xs md:text-sm text-white/80 font-bold">
-            Browse RAF By Design releases, projects and individual tracks, with featured music and catalogue search.
-          </p>
-        </div>
-      </header>
+      <PageHeader title="Music shop" description="Explore releases, projects and individual tracks." accent="green" />
 
       {/* 2. SEARCH BAR SECTION */}
-      <div className="w-full bg-black/90 border-b-4 border-black sticky top-16 z-30 backdrop-blur-md py-4">
+      <div className="w-full bg-black/90 border-b-4 border-black sticky top-24 z-30 backdrop-blur-md py-4">
         <div className="max-w-[1800px] mx-auto px-6 lg:px-12">
           <div className="relative w-full">
             <input

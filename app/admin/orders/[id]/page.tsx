@@ -1,3 +1,4 @@
+import PreorderPaymentPanel from "@/components/clothing/PreorderPaymentPanel";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -79,14 +80,11 @@ function getShippingLines(
     return [];
   }
 
-  const address =
-    value as Record<
-      string,
-      unknown
-    >;
+  const root = value as Record<string, unknown>;
+  const address = root.address && typeof root.address === "object" && !Array.isArray(root.address) ? root.address as Record<string, unknown> : root;
 
   const values = [
-    address.name,
+    root.name || address.name,
     address.line1,
     address.line2,
     address.city,
@@ -119,6 +117,7 @@ export default async function AdminOrderDetailsPage({
       },
 
       include: {
+      preorder: true,
         user: {
           select: {
             id: true,
@@ -159,6 +158,7 @@ export default async function AdminOrderDetailsPage({
   return (
     <AdminLayout active="orders">
       <div className="space-y-8 [font-family:Arial,Helvetica,sans-serif]">
+{order.preorder && <PreorderPaymentPanel admin details={{ orderId: order.id, status: order.preorder.status, depositAmount: order.preorder.depositAmount, deliveryAmount: order.preorder.deliveryAmount, deliveryInformation: order.preorder.deliveryInformation, depositPaidAt: order.preorder.depositPaidAt?.toISOString() || null, balancePaidAt: order.preorder.balancePaidAt?.toISOString() || null, readyAt: order.preorder.readyAt?.toISOString() || null, total: order.amount }} />}
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div>
             <Link

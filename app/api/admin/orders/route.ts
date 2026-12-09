@@ -596,6 +596,9 @@ export async function PATCH(
         ? requestedStatus
         : undefined;
 
+    const preorder = await prisma.clothingPreorder.findUnique({ where: { orderId: id } });
+    if (preorder && requestedStatus && (!preorder.balancePaidAt || !["paid", "processing", "shipped", "delivered"].includes(requestedStatus))) return jsonResponse({ error: "Pre-order payment status comes from the deposit and balance records. Both payments must be confirmed before processing or dispatch." }, 409);
+
     const shippingAddress =
       normaliseShippingAddress(
         body.shippingAddress

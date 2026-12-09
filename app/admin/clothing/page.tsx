@@ -2,7 +2,9 @@
 
 import CatalogueActions from "../components/CatalogueActions";
 import CatalogueTagsInput from "../components/CatalogueTagsInput";
+import { defaultDepositPence } from "@/lib/clothingPreorderPricing";
 import { normaliseTags } from "@/lib/catalogueTags";
+import { clothingPreorderAudience, setClothingPreorderAudience, type ClothingPreorderAudience } from "@/lib/clothingPreorders";
 
 import { useEffect, useState } from "react";
 import AdminLayout from "../components/AdminLayout";
@@ -23,6 +25,8 @@ type Product = {
   range?: string | null;
   category?: string | null;
   description?: string | null;
+  deliveryInformation?: string | null;
+  preorderDepositPence?: number | null;
   price: number;
   salePrice?: number | null;
   imageUrls: string[];
@@ -102,6 +106,8 @@ export default function ProductsAdminPage() {
   const [range, setRange] = useState("originals");
   const [category, setCategory] = useState("T-Shirt");
   const [description, setDescription] = useState("");
+  const [customDeposit, setCustomDeposit] = useState("");
+  const [deliveryInformation, setDeliveryInformation] = useState("");
 
   const [price, setPrice] = useState("");
 
@@ -109,6 +115,7 @@ export default function ProductsAdminPage() {
 
   const [sku, setSku] = useState("");
   const [tags, setTags] = useState<string[]>([]);
+  const [publishAfterSave, setPublishAfterSave] = useState(true);
   const [tagDrafts, setTagDrafts] = useState<Record<string, string[]>>({});
   const [savingTags, setSavingTags] = useState<string[]>([]);
   const clothingTags = normaliseTags(products.flatMap((product) => product.tags || []));
@@ -225,6 +232,8 @@ export default function ProductsAdminPage() {
     setRange("originals");
     setCategory("T-Shirt");
     setDescription("");
+    setDeliveryInformation("");
+    setCustomDeposit("");
 
     setPrice("");
 
@@ -232,6 +241,7 @@ export default function ProductsAdminPage() {
 
     setSku("");
     setTags([]);
+    setPublishAfterSave(true);
 
     setVariants([
       {
@@ -329,6 +339,7 @@ export default function ProductsAdminPage() {
     setEditingId(null);
     setCopyingName(product.name);
     setName(`${product.name} (copy)`);
+    if (clothingPreorderAudience(product.tags)) setPublishAfterSave(false);
     setSku("");
     setVariants(product.variants.length
       ? product.variants.map((variant) => duplicateVariant({
@@ -367,6 +378,8 @@ export default function ProductsAdminPage() {
     setDescription(
       product.description || ""
     );
+    setDeliveryInformation(product.deliveryInformation || "");
+    setCustomDeposit(product.preorderDepositPence ? String(product.preorderDepositPence / 100) : "");
 
     setPrice(
       String(product.salePrice ?? product.price ?? "")
@@ -379,6 +392,7 @@ export default function ProductsAdminPage() {
     setSku(product.sku || "");
 
     setTags([...(tagDrafts[product.id] ?? product.tags ?? [])]);
+    setPublishAfterSave(product.isPublished !== false);
 
     setVariants(
       product.variants?.length
@@ -465,6 +479,8 @@ export default function ProductsAdminPage() {
             range,
             category,
             description,
+            deliveryInformation,
+            preorderDepositPence: customDeposit.trim() ? Math.round(Number(customDeposit) * 100) : null,
             price: Number(price),
 
             // One selling price; retire any older sale-price override on product save.
@@ -473,6 +489,7 @@ export default function ProductsAdminPage() {
             imageUrls,
             sku,
             tags: normaliseTags(tags, clothingTags),
+            isPublished: publishAfterSave,
             variants,
           }),
         }
@@ -686,6 +703,7 @@ export default function ProductsAdminPage() {
                 T-Shirt
               </option>
 
+              <option value="Jumper">Jumper</option>
               <option value="Hoodie">
                 Hoodie
               </option>
@@ -790,6 +808,15 @@ export default function ProductsAdminPage() {
               </div>
             </div>
           )}
+
+          <div className="md:col-span-2 rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-3">
+            <label className="flex items-center gap-3 text-sm font-bold"><input type="checkbox" aria-label="This is a pre-order item" checked={Boolean(clothingPreorderAudience(tags))} disabled={submitting} onChange={e => { setTags(current => setClothingPreorderAudience(current, e.target.checked ? "adults" : "")); if (e.target.checked && !editingId) setPublishAfterSave(false); }} className="h-5 w-5" />This is a pre-order item</label>
+            {clothingPreorderAudience(tags) && <label className="block text-sm font-bold">Pre-order collection<select aria-label="Pre-order collection" value={clothingPreorderAudience(tags) || "adults"} disabled={submitting} onChange={e => setTags(current => setClothingPreorderAudience(current, e.target.value as ClothingPreorderAudience))} className="mt-2 block w-full rounded border bg-white p-2.5"><option value="adults">Adults</option><option value="kids">Kids</option><option value="accessories">Accessories</option></select></label>}
+            <label className="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" checked={publishAfterSave} onChange={e => setPublishAfterSave(e.target.checked)} disabled={submitting} className="h-5 w-5" />Show this item in the shop after saving</label>
+            {clothingPreorderAudience(tags) && <label className="block space-y-2 text-sm font-bold">Deposit per item (£){defaultDepositPence(category) !== null ? <p className="font-normal">£{((defaultDepositPence(category) || 0) / 100).toFixed(2)} — fixed for this item type</p> : <><input type="number" min="0.50" max="1000" step="0.01" value={customDeposit} onChange={e => setCustomDeposit(e.target.value)} className="block w-full rounded border bg-white p-3 font-normal" placeholder="Leave blank to keep deposit checkout closed" /><span className="block font-normal text-zinc-600">Required for accessories and other types before deposits open. Must be less than the full item price.</span></>}</label>}
+            <label className="block space-y-2 text-sm font-bold">Delivery information<textarea aria-label="Delivery information" rows={4} maxLength={4000} value={deliveryInformation} onChange={e => setDeliveryInformation(e.target.value)} className="block w-full rounded border bg-white p-3 font-normal" placeholder="Delivery options, expected dispatch window and any collection information." /><span className="block font-normal text-zinc-600">Shown at the bottom of this product page. Enter confirmed information only.</span></label>
+            <p className="text-sm leading-6 text-zinc-600">All pre-order collections appear on one page. New pre-order items start hidden. Deposits: T-shirts £5, jumpers £8, hoodies £10 per item. Other types need an amount below. The remaining balance and normal delivery are paid before dispatch, through a payment link you open in Clothing pre-orders. Confirm delivery text before taking deposits. Stock is the number available for pre-order and is reserved during checkout. Open pre-orders keep their existing options and stock protected.</p>
+          </div>
 
           <CatalogueTagsInput
             className="md:col-span-2"

@@ -46,11 +46,10 @@ export default async function AccountOrdersPage() {
   const orders = await prisma.order.findMany({
     where: {
       userId: user.id,
-      status: {
-        in: ["paid", "processing", "shipped", "delivered", "cancelled"],
-      },
+      OR: [ { status: { in: ["paid", "processing", "shipped", "delivered", "cancelled"] } }, { preorder: { isNot: null } } ],
     },
     include: {
+      preorder: true,
       items: {
         select: {
           id: true,
@@ -157,7 +156,7 @@ export default async function AccountOrdersPage() {
                                 order.status
                               )}`}
                             >
-                              {formatStatus(order.status)}
+                              {order.preorder && !order.preorder.balancePaidAt ? order.preorder.depositPaidAt ? "Deposit paid" : ["expired", "cancelled"].includes(order.preorder.status) ? "Checkout expired" : "Deposit pending" : formatStatus(order.status)}
                             </span>
                           </div>
 

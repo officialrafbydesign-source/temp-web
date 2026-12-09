@@ -1,285 +1,31 @@
 "use client";
-
-import { useState, useEffect } from "react";
-import PageBanner from "@/components/layout/PageBanner";
-
-type GalleryImage = {
-  url: string;
-  alt: string;
-};
-
-type ServiceGallery = {
-  service: string;
-  description?: string;
-  images: GalleryImage[];
-};
-
-// Default fallback data if a category has no Cloudinary images yet
-const defaultGalleryData: ServiceGallery[] = [
-  {
-    service: "Logo Design",
-    images: [
-      { url: "/images/comission__natural_flavours_log.png", alt: "Natural Flavours Logo" },
-      { url: "/images/comission__reality_team_tv_logo.png", alt: "Reality Team TV Logo" },
-      { url: "/images/comission__table_time_podcast_logo.png", alt: "Table Time Podcast Logo" },
-      { url: "/images/duchess_beauty_logo_redesign.png", alt: "Duchess Beauty Logo Redesign" },
-      { url: "/images/duchess_beauty_logo_redesign_white.png", alt: "Duchess Beauty Logo Redesign White" },
-      { url: "/images/LL Logo White.png", alt: "LL Logo White" },
-    ],
-  },
-  {
-    service: "2D Character / Mascot",
-    images: [
-      { url: "/images/2d_character__model_woman__full_colour___details.png", alt: "Model Woman Character Full Colour" },
-      { url: "/images/2d_character__model_woman_2__basic_version.png", alt: "Model Woman Character Basic Version" },
-    ],
-  },
-  {
-    service: "Flyers",
-    images: [
-      { url: "/images/commission__lj_painting_and_decorating_flyer.jpg", alt: "LJ Painting and Decorating Flyer" },
-    ],
-  },
-  {
-    service: "Brochures / Menus",
-    images: [
-      { url: "/images/JSKITCHENANDGRILL MENU BIG.png", alt: "JS Kitchen and Grill Menu" },
-      { url: "/images/natural_flavours_new_lunchtime_menu.jpg", alt: "Natural Flavours Lunchtime Menu" },
-    ],
-  },
-  {
-    service: "Music Cover Design",
-    images: [
-      { url: "/images/commission__a__staxx_x_fend_x_yohan__kodak_single.jpg", alt: "Kodak Single Cover" },
-      { url: "/images/commission__fend__escape_single.jpg", alt: "Escape Single Cover" },
-      { url: "/images/trap_king_chrome__dark_knight_cover.jpg", alt: "Dark Knight Cover" },
-    ],
-  },
-  {
-    service: "Business Card",
-    images: [
-      { url: "/images/commission_liamlensphotgraphy_business_card_design.jpg", alt: "Liam Lens Photography Business Card" },
-      { url: "/images/DUCHESS BEAUTY BUSINESS CARD EXAMPLE.png", alt: "Duchess Beauty Business Card" },
-    ],
-  },
-  {
-    service: "GIF Design",
-    images: [
-      { url: "/images/taztaz visual.gif", alt: "TazTaz Visual GIF" },
-    ],
-  },
-];
-
-// Helper to normalize Cloudinary folder names to section titles
-function mapFolderToServiceTitle(folderName: string): string {
-  const normalized = folderName.toLowerCase().replace(/[-_]/g, " ");
-  if (normalized.includes("logo")) return "Logo Design";
-  if (normalized.includes("character") || normalized.includes("mascot")) return "2D Character / Mascot";
-  if (normalized.includes("flyer")) return "Flyers";
-  if (normalized.includes("menu") || normalized.includes("brochure")) return "Brochures / Menus";
-  if (normalized.includes("cover") || normalized.includes("music")) return "Music Cover Design";
-  if (normalized.includes("card") || normalized.includes("business")) return "Business Card";
-  if (normalized.includes("gif") || normalized.includes("animated")) return "GIF Design";
-
-  return folderName.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+import { useEffect, useRef, useState } from "react";
+import PageHeader from "@/components/layout/PageHeader";
+import useDesignGallery from "@/components/design/useDesignGallery";
+import { captionFor, galleryImageKey, galleryIntroKey, galleryIntroPlaceholder, galleryProjectLabel, type GalleryImage } from "@/lib/designGallery";
+function Visual({ image }: { image: GalleryImage }) {
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>setFailed(false),[image.url]);
+ return failed ? <span className="p-5 text-center text-sm text-zinc-400">Image unavailable</span> : <img src={image.url} alt={image.alt} onError={()=>setFailed(true)} loading="lazy" className="h-full w-full object-contain" />;
 }
-
-function SafeGalleryVisual({ src, alt }: { src: string; alt: string }) {
-  const [error, setError] = useState(false);
-
-  if (error || !src) {
-    return (
-      <div className="w-full h-full bg-zinc-900 flex flex-col items-center justify-center p-4 text-center">
-        <span className="text-blue-500 text-[10px] font-mono font-black uppercase tracking-widest mb-1">
-          IMAGE PENDING
-        </span>
-        <p className="text-[9px] text-zinc-500 line-clamp-3 italic font-mono uppercase">{alt}</p>
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={src}
-      alt={alt}
-      onError={() => setError(true)}
-      className="h-full w-full object-contain transition duration-500 group-hover:scale-102"
-      loading="lazy"
-    />
-  );
-}
-
 export default function DesignGalleryPage() {
-  const [gallerySections, setGallerySections] = useState<ServiceGallery[]>(defaultGalleryData);
-  const [modalImage, setModalImage] = useState<GalleryImage | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function syncCloudinaryGallery() {
-      try {
-        const res = await fetch("/api/gallery?folder=design/gallery");
-        const data = await res.json();
-
-        if (data.images && data.images.length > 0) {
-          const cloudinaryGroups: Record<string, GalleryImage[]> = {};
-
-          data.images.forEach((img: any) => {
-            const rawCategory = img.category || "uncategorized";
-            const serviceTitle = mapFolderToServiceTitle(rawCategory);
-
-            if (!cloudinaryGroups[serviceTitle]) {
-              cloudinaryGroups[serviceTitle] = [];
-            }
-
-            const fileName = img.publicId.split("/").pop() || "Design Work";
-            const formattedAlt = fileName.replace(/[-_]/g, " ").toUpperCase();
-
-            cloudinaryGroups[serviceTitle].push({
-              url: img.url,
-              alt: formattedAlt,
-            });
-          });
-
-          const updatedSections = defaultGalleryData.map((section) => {
-            const dynamicImages = cloudinaryGroups[section.service];
-            if (dynamicImages && dynamicImages.length > 0) {
-              return { ...section, images: dynamicImages };
-            }
-            return section;
-          });
-
-          Object.keys(cloudinaryGroups).forEach((serviceTitle) => {
-            const exists = updatedSections.some((s) => s.service === serviceTitle);
-            if (!exists) {
-              updatedSections.push({
-                service: serviceTitle,
-                images: cloudinaryGroups[serviceTitle],
-              });
-            }
-          });
-
-          setGallerySections(updatedSections);
-        }
-      } catch (err) {
-        console.error("Cloudinary Sync Failed, falling back to local images:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    syncCloudinaryGallery();
-  }, []);
-
-  return (
-    <main className="min-h-screen w-full relative text-white bg-transparent pb-24 pt-24">
-      <style>
-        {`
-          @font-face {
-            font-family: "RAF Font Demo";
-            src: url("/fonts/RafFontDemo-Regular.otf") format("opentype");
-            font-weight: normal;
-            font-style: normal;
-            font-display: swap;
-          }
-
-          .raf-heading {
-            font-family: "RAF Font Demo", sans-serif;
-          }
-
-
-          .brutalist-scrollbar::-webkit-scrollbar {
-            height: 12px;
-          }
-          .brutalist-scrollbar::-webkit-scrollbar-track {
-            background: #18181b;
-            border: 2px solid #000;
-          }
-          .brutalist-scrollbar::-webkit-scrollbar-thumb {
-            background: #2563eb;
-            border: 2px solid #000;
-          }
-          .brutalist-scrollbar::-webkit-scrollbar-thumb:hover {
-            background: #3b82f6;
-          }
-        `}
-      </style>
-
-      <PageBanner title="Design Gallery" description="Explore selected logos, artwork, branding and design projects created by RAF By Design.">
-        {loading && <p role="status" className="mt-3 text-sm text-white/60">Loading gallery…</p>}
-      </PageBanner>
-
-      {/* MAIN CONTENT STREAM */}
-      <div className="relative w-full px-6 pt-12 space-y-16 z-10">
-        {gallerySections.map((category) => (
-          <GallerySection
-            key={category.service}
-            category={category}
-            onImageClick={setModalImage}
-          />
-        ))}
-      </div>
-
-      {/* LIGHTBOX SYSTEM */}
-      {modalImage && (
-        <div
-          className="fixed inset-0 z-[999] bg-black/95 flex items-center justify-center p-4 sm:p-8 md:p-12"
-          onClick={() => setModalImage(null)}
-        >
-          <div
-            className="relative border-4 border-black bg-zinc-950 p-2 rounded-2xl shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] max-h-[92vh] max-w-[95vw] flex items-center justify-center overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setModalImage(null)}
-              className="absolute right-4 top-4 z-50 rounded border-2 border-black bg-blue-600 px-4 py-1.5 font-mono text-[10px] font-black uppercase text-black hover:bg-blue-500 shadow-[2px_2px_0px_rgba(0,0,0,1)]"
-            >
-              Close
-            </button>
-
-            <img
-              src={modalImage.url}
-              alt={modalImage.alt}
-              className="max-h-[85vh] max-w-full object-contain rounded-lg"
-            />
-          </div>
-        </div>
-      )}
-    </main>
-  );
-}
-
-function GallerySection({
-  category,
-  onImageClick,
-}: {
-  category: ServiceGallery;
-  onImageClick: (image: GalleryImage) => void;
-}) {
-  return (
-    <section className="rounded-2xl border-4 border-black bg-black/75 p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] space-y-6">
-      <div className="border-b-4 border-black pb-4 flex flex-row items-center justify-between gap-4 font-mono">
-        <h2 className="raf-heading text-2xl sm:text-3xl uppercase tracking-wide text-white">
-          {category.service}
-        </h2>
-
-        <p className="text-[10px] font-black uppercase tracking-wider text-blue-500 whitespace-nowrap bg-zinc-900 border border-zinc-800 px-2.5 py-1 rounded">
-          {category.images.length} Image{category.images.length === 1 ? "" : "s"}
-        </p>
-      </div>
-
-      <div className="flex gap-6 overflow-x-auto pb-4 pr-2 brutalist-scrollbar">
-        {category.images.map((image, idx) => (
-          <button
-            key={`${image.url}-${idx}`}
-            type="button"
-            onClick={() => onImageClick(image)}
-            className="group min-w-[260px] sm:min-w-[320px] lg:min-w-[340px] h-[260px] rounded-xl border-4 border-black bg-zinc-950 p-4 transition text-left focus:outline-none focus:border-blue-500 shadow-[4px_4px_0px_rgba(0,0,0,1)] hover:shadow-[6px_6px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 active:translate-y-0 transform duration-200"
-          >
-            <SafeGalleryVisual src={image.url} alt={image.alt} />
-          </button>
-        ))}
-      </div>
-    </section>
-  );
+ const {sections,captions,loading}=useDesignGallery();
+ const [selected,setSelected]=useState<GalleryImage|null>(null), dialog=useRef<HTMLDialogElement>(null), launcher=useRef<HTMLElement|null>(null);
+ useEffect(()=>{const modal=dialog.current;if(selected)modal?.showModal();return()=>{modal?.close();launcher.current?.focus({preventScroll:true});};},[selected]);
+ const selectedCaption=selected ? captionFor(selected,captions) : null;
+ return <div className="min-h-screen bg-black/60 pb-24 pt-24 text-white">
+  <PageHeader title="Design gallery" accent="blue" description="Selected logos, artwork, branding and promotional design." />
+  <div className="w-full space-y-8 px-4 py-7 sm:px-6 lg:px-8">
+   <section aria-labelledby="gallery-intro-heading" className="rounded-xl border border-white/15 bg-black/70 p-5 sm:p-6"><h2 id="gallery-intro-heading" className="text-xl font-bold">{captions[galleryIntroKey]?.title || "About the gallery"}</h2><p className="mt-3 whitespace-pre-line text-base leading-8 text-zinc-300">{captions[galleryIntroKey]?.description || galleryIntroPlaceholder}</p></section>
+   {loading && <p role="status" className="text-sm text-zinc-400">Loading gallery…</p>}
+   {sections.map((section,index)=><section key={section.service} aria-labelledby={`gallery-section-${index}`} className="min-w-0 rounded-2xl border border-white/15 bg-black/70 p-4 sm:p-6">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4"><h2 id={`gallery-section-${index}`} className="text-2xl font-bold">{section.service}</h2><p className="text-sm text-zinc-400">{section.images.length} {section.images.length===1?"design":"designs"}</p></div>
+    <div className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-4 [scrollbar-color:#3b82f6_transparent] [scrollbar-width:thin]">{section.images.map(image=>{const caption=captionFor(image,captions),label=galleryProjectLabel(caption.projectType);return <article key={galleryImageKey(image)} className="flex w-[min(76vw,340px)] min-w-0 shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-white/15 bg-zinc-950">
+     <button type="button" onClick={event=>{launcher.current=event.currentTarget;setSelected(image);}} aria-label={`Enlarge ${caption.title}`} className="flex h-60 w-full shrink-0 items-center justify-center bg-black p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300"><Visual image={image}/></button>
+     <div className="flex flex-1 flex-col border-t border-white/15 p-4"><h3 className="break-words text-lg font-bold leading-7">{caption.title}</h3>{label && <p className="mt-3 self-start rounded border border-blue-300/40 px-3 py-1.5 text-sm font-semibold text-blue-200">{label}</p>}<div className="mt-3 min-h-24 flex-1 rounded-lg border border-white/15 bg-black/50 p-3"><p className="whitespace-pre-line text-sm leading-7 text-zinc-300">{caption.description || "Description coming soon."}</p></div></div>
+    </article>;})}</div>
+   </section>)}
+  </div>
+  {selected && selectedCaption && <dialog ref={dialog} aria-labelledby="gallery-modal-title" onClose={()=>setSelected(null)} onCancel={()=>setSelected(null)} onClick={event=>{if(event.target===event.currentTarget)setSelected(null);}} className="fixed m-auto max-h-[90dvh] w-[95vw] max-w-6xl overflow-auto rounded-2xl border border-white/20 bg-zinc-950 p-0 text-white backdrop:bg-black/90"><div className="p-4 sm:p-6"><div className="mb-4 flex items-start justify-between gap-4"><h2 id="gallery-modal-title" className="text-xl font-bold">{selectedCaption.title}</h2><button type="button" onClick={()=>setSelected(null)} className="min-h-11 rounded-lg border border-white/30 px-4 py-2 text-sm font-bold">Close</button></div><img src={selected.url} alt={selected.alt} className="mx-auto max-h-[65dvh] max-w-full object-contain" />{galleryProjectLabel(selectedCaption.projectType)&&<p className="mt-5 inline-block rounded border border-blue-300/40 px-3 py-2 text-sm text-blue-200">{galleryProjectLabel(selectedCaption.projectType)}</p>}<p className="mt-4 whitespace-pre-line text-base leading-8 text-zinc-300">{selectedCaption.description || "Description coming soon."}</p></div></dialog>}
+ </div>;
 }

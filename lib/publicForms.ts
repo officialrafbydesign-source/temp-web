@@ -14,8 +14,12 @@ export function isEmail(value: string) {
 }
 
 export async function readPublicForm(req: Request): Promise<Record<string, unknown>> {
-  const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(req.url).origin) {
+  const origin = req.headers.get("origin"), url = new URL(req.url);
+  const host = req.headers.get("host") || url.host;
+  const protocol = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  let sameOrigin = !origin;
+  try { if (origin) sameOrigin = origin === new URL(`${protocol}://${host}`).origin; } catch { sameOrigin = false; }
+  if (!sameOrigin || req.headers.get("sec-fetch-site") === "cross-site") {
     throw new PublicFormError("Please submit this form from the RAF By Design website.", 403);
   }
   if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {

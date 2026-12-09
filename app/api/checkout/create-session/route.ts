@@ -1,3 +1,4 @@
+import { clothingPreorderAudience } from "@/lib/clothingPreorders";
 import { PUBLIC_CATALOGUE_WHERE, isPublicCatalogueItem } from "@/lib/catalogueVisibility";
 import Stripe from "stripe";
 import { NextResponse } from "next/server";
@@ -395,6 +396,10 @@ async function verifyCartItem(
       throw new CheckoutError(
         `${item.title} is no longer available`
       );
+    }
+
+    if (clothingPreorderAudience(product.tags)) {
+      throw new CheckoutError(`Deposit pre-orders for ${product.name} are not open yet. Remove it from your cart to continue.`);
     }
 
     let selectedVariant:

@@ -354,6 +354,8 @@ model ArtistUpload {
 //////////////////////
 
 model Product {
+  preorderDepositPence Int?
+  deliveryInformation String?
   isPublished Boolean @default(true)
   deletedAt DateTime?
   id          String   @id @default(cuid())
@@ -559,6 +561,7 @@ model Order {
 
   user  User?       @relation(fields: [userId], references: [id])
   items OrderItem[]
+  preorder ClothingPreorder?
 }
 
 model OrderItem {
@@ -584,4 +587,58 @@ model OrderItem {
   @@index([beatId])
   @@index([licenseId])
   @@index([variantId])
+}
+
+//////////////////////
+// RAF NEWS / WORK UPDATES
+//////////////////////
+model NewsPost {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  title        String
+  excerpt      String
+  body         String
+  category     String   @default("Site updates")
+  coverUrl     String?
+  relatedUrl   String?
+  relatedLabel String?
+  isPublished  Boolean  @default(false)
+  publishedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  @@index([isPublished, publishedAt])
+}
+
+// Public design-gallery introduction and image captions; writes are admin-only.
+model DesignGalleryContent {
+  key         String   @id
+  title       String   @default("")
+  description String   @default("")
+  projectType String   @default("unspecified")
+  updatedAt   DateTime @updatedAt
+}
+
+// A single physical order is paid in two stages. Order stays pending until BOTH are paid.
+model ClothingPreorder {
+  orderId String @id
+  requestId String @unique
+  productId String
+  variantId String
+  quantity Int
+  depositAmount Int
+  deliveryAmount Int
+  deliveryInformation String
+  status String @default("pending_deposit")
+  depositSessionId String? @unique
+  balanceSessionId String? @unique
+  balanceVersion Int @default(0)
+  depositPaidAt DateTime?
+  balancePaidAt DateTime?
+  readyAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  @@index([productId, status])
 }

@@ -1,3 +1,4 @@
+import { handlePreorderSession } from "@/lib/clothingPreorderServer";
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
@@ -242,6 +243,14 @@ export async function POST(req: NextRequest) {
       { error: "Invalid signature" },
       { status: 400 }
     );
+  }
+
+  if (["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.expired"].includes(event.type)) {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.preorderOrderId) {
+      try { await handlePreorderSession(session, event.type); return NextResponse.json({ received: true }); }
+      catch (error) { console.error("Clothing pre-order webhook needs reconciliation:", error instanceof Error ? error.name : "UnknownError"); return NextResponse.json({ error: "Pre-order payment update failed" }, { status: 500 }); }
+    }
   }
 
   if (event.type === "invoice.paid") {

@@ -1,3 +1,6 @@
+import { productPreorderLock } from "@/lib/clothingPreorderStock";
+import { parseCustomDeposit, PreorderError, matchingVariantValues } from "@/lib/clothingPreorderPricing";
+import { clothingPreorderAudience, parseDeliveryInformation } from "@/lib/clothingPreorders";
 import { authorizeAdminApi } from "@/lib/adminApi";
 import { catalogueAdminAction } from "@/lib/catalogueAdmin";
 import { PUBLIC_CATALOGUE_WHERE, isPublicCatalogueItem } from "@/lib/catalogueVisibility";
@@ -104,11 +107,14 @@ export async function POST(req: Request) {
       range,
       category,
       description,
+      deliveryInformation,
+      preorderDepositPence,
       price,
       salePrice,
       imageUrls,
       sku,
       tags,
+      isPublished,
       variants,
     } = await req.json();
 
@@ -122,6 +128,12 @@ export async function POST(req: Request) {
       );
     }
 
+    let customDeposit: number | null | undefined;
+    try { customDeposit = parseCustomDeposit(preorderDepositPence); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid deposit." }, { status: 400 }); }
+    let deliveryCopy: string | null | undefined;
+    try { deliveryCopy = parseDeliveryInformation(deliveryInformation); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid delivery information." }, { status: 400 }); }
     const parsedPrice = safeNumber(price);
 
     if (!name || parsedPrice === null) {
@@ -135,11 +147,14 @@ export async function POST(req: Request) {
 
     const product = await prisma.product.create({
       data: {
+        isPublished: typeof isPublished === "boolean" ? isPublished : !clothingPreorderAudience(parseList(tags)),
         name,
         brand: brand || null,
         range: normaliseRange(range),
         category: category || null,
         description: description || null,
+        ...(deliveryCopy !== undefined ? { deliveryInformation: deliveryCopy } : {}),
+        ...(customDeposit !== undefined ? { preorderDepositPence: customDeposit } : {}),
         price: parsedPrice,
         salePrice: safeNumber(salePrice),
         imageUrls: parseList(imageUrls),
@@ -178,11 +193,14 @@ export async function PUT(req: Request) {
       range,
       category,
       description,
+      deliveryInformation,
+      preorderDepositPence,
       price,
       salePrice,
       imageUrls,
       sku,
       tags,
+      isPublished,
       variants,
     } = await req.json();
 
@@ -203,6 +221,12 @@ export async function PUT(req: Request) {
       );
     }
 
+    let customDeposit: number | null | undefined;
+    try { customDeposit = parseCustomDeposit(preorderDepositPence); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid deposit." }, { status: 400 }); }
+    let deliveryCopy: string | null | undefined;
+    try { deliveryCopy = parseDeliveryInformation(deliveryInformation); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid delivery information." }, { status: 400 }); }
     const parsedPrice = safeNumber(price);
 
     if (!name || parsedPrice === null) {
@@ -215,11 +239,13 @@ export async function PUT(req: Request) {
     }
 
     const updatedProduct = await prisma.$transaction(async (tx) => {
-      await tx.productVariant.deleteMany({
-        where: {
-          productId: id,
-        },
-      });
+      await productPreorderLock(tx, id);
+      const active = await tx.clothingPreorder.count({ where: { productId: id, status: { in: ["pending_deposit", "deposit_paid", "balance_due"] } } });
+      const keepVariants = active > 0;
+      if (keepVariants) {
+        const current = await tx.productVariant.findMany({ where: { productId: id } });
+        if (!matchingVariantValues(current, normaliseVariants(variants))) throw new PreorderError("This item has open pre-orders. Keep its existing options and remaining stock unchanged; reload the product if stock has changed. You can still update its text and images.", 409);
+      } else await tx.productVariant.deleteMany({ where: { productId: id } });
 
       return tx.product.update({
         where: {
@@ -227,20 +253,21 @@ export async function PUT(req: Request) {
         },
 
         data: {
+          ...(typeof isPublished === "boolean" ? { isPublished } : {}),
           name,
           brand: brand || null,
           range: normaliseRange(range),
           category: category || null,
           description: description || null,
+        ...(deliveryCopy !== undefined ? { deliveryInformation: deliveryCopy } : {}),
+        ...(customDeposit !== undefined ? { preorderDepositPence: customDeposit } : {}),
           price: parsedPrice,
           salePrice: safeNumber(salePrice),
           imageUrls: parseList(imageUrls),
           sku: sku || null,
           tags: parseList(tags),
 
-          variants: {
-            create: normaliseVariants(variants),
-          },
+          ...(keepVariants ? {} : { variants: { create: normaliseVariants(variants) } }),
         },
 
         include: {
@@ -251,6 +278,7 @@ export async function PUT(req: Request) {
 
     return NextResponse.json(updatedProduct);
   } catch (err) {
+    if (err instanceof PreorderError) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error("PUT clothing error:", err);
 
     return NextResponse.json(

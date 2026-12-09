@@ -132,6 +132,9 @@ export async function PATCH(
       );
     }
 
+    const preorder = await prisma.clothingPreorder.findUnique({ where: { orderId: id } });
+    if (preorder && (!preorder.balancePaidAt || !["paid", "processing", "shipped", "delivered"].includes(body.status))) return jsonResponse({ error: "Pre-order payment status is managed through its deposit and balance records. Fully paid pre-orders can be processed and dispatched; reconcile cancellations/refunds separately." }, 409);
+
     const status =
       body.status;
 

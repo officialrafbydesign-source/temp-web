@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import PageHeader from "@/components/layout/PageHeader";
+import LatestNews from "@/components/news/LatestNews";
 import { sanitizeCloudinaryUrl } from "@/lib/utils";
 import NewsletterModal from "@/components/home/NewsletterModal";
 import CompactHomeSection, { compactHomepageCss, type HomeTile } from "@/components/home/CompactHomeSection";
@@ -139,12 +141,7 @@ export default function Home() {
   return (
     <main className="home-compact min-h-screen text-white overflow-hidden pb-24 pt-24 relative">
       <style>{compactHomepageCss}</style>
-      <header className="w-full bg-black/60 border-b-4 border-black">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 text-center">
-          <h1 className="font-raf text-[1.9rem] leading-none sm:text-3xl md:text-5xl tracking-wide uppercase text-white">RAF BY DESIGN</h1>
-          <p className="mt-3 mx-auto max-w-[300px] sm:max-w-none text-xs sm:text-sm uppercase tracking-[0.10em] sm:tracking-[0.28em] text-white/80 font-bold">One Stop Shop For All Things Art</p>
-        </div>
-      </header>
+      <PageHeader title="RAF By Design" description="One Stop Shop For All Things Art" />
       <div className="w-full bg-red-600 border-b-4 border-black text-white text-xs uppercase font-black tracking-widest py-2.5 overflow-hidden whitespace-nowrap select-none relative z-10">
         <div className="inline-block animate-[marquee_25s_linear_infinite] will-change-transform">⚡ WELCOME TO RAF BY DESIGN • BEATS, MUSIC, DESIGN SERVICES AND HIPHOP100 CLOTHING • EXPLORE OUR LATEST WORK, RELEASES AND SERVICES • ⚡ WELCOME TO RAF BY DESIGN • BEATS, MUSIC, DESIGN SERVICES AND HIPHOP100 CLOTHING • EXPLORE OUR LATEST WORK, RELEASES AND SERVICES •</div>
       </div>
@@ -162,6 +159,7 @@ export default function Home() {
         }))} busy={catalogueLoading} emptyText={catalogueLoading ? "Loading the latest clothing…" : "Explore the clothing store for available products."} />
         <CompactHomeSection id="services" title="Browse Services" summary="Music production and graphic design." cards={services} columns={2} />
         <CompactHomeSection id="about" title="All About RAF" summary="Our story, services and selected work." cards={about} />
+        <LatestNews />
         <CompactHomeSection id="social" title="RAF Social Feed" summary="Latest YouTube and Instagram posts, plus TikTok." cards={socialCards} columns={3} busy={socialLoading} />
       </div>
       <NewsletterModal />

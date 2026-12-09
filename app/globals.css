@@ -167,3 +167,13 @@ img {
     transform: translateX(-50%);
   }
 }
+
+/* RAF Raw: owner-confirmed existing display font, limited to public titles. */
+.raf-section-headings :where(h1, h2) {
+  font-family: "RafFont", "Impact", "Arial Black", sans-serif;
+  font-weight: normal;
+}
+.raf-section-headings .raf-admin :where(h1, h2) {
+  font-family: "ArialCustom", Arial, sans-serif;
+  font-weight: 700;
+}

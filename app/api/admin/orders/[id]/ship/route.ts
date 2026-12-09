@@ -234,6 +234,9 @@ export async function POST(
       );
     }
 
+    const preorder = await prisma.clothingPreorder.findUnique({ where: { orderId: id } });
+    if (preorder && (!preorder.balancePaidAt || !["paid", "processing", "shipped", "delivered"].includes(order.status))) return jsonResponse({ error: "Both the pre-order deposit and balance must be confirmed before dispatch." }, 409);
+
     const updatedOrder =
       await prisma.order.update({
         where: {

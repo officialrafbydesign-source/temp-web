@@ -20,10 +20,13 @@ export default function AdminLayout({ children, active }: AdminLayoutProps) {
     { name: "Bookings & Enquiries", href: "/admin/bookings", key: "bookings" }, // <-- Updated path and key
     { name: "Orders", href: "/admin/orders", key: "orders" },
     { name: "Clothing Store", href: "/admin/clothing", key: "clothing" },
+    { name: "Clothing pre-orders", href: "/admin/preorders", key: "preorders" },
+    { name: "News & blog", href: "/admin/news", key: "news" },
+    { name: "Design Gallery", href: "/admin/design-gallery", key: "gallery" },
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-900 pt-24 text-white md:flex-row">
+    <div className="raf-admin flex min-h-screen flex-col bg-zinc-900 pt-24 text-white md:flex-row">
       {/* Sidebar Navigation */}
       <aside
         className="w-full bg-zinc-800 p-4 md:w-64 md:shrink-0 md:p-6"

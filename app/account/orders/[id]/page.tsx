@@ -1,3 +1,4 @@
+import PreorderPaymentPanel from "@/components/clothing/PreorderPaymentPanel";
 import { musicDownloadChoices, musicFileSize } from "@/lib/musicDownloadFiles";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -108,6 +109,7 @@ export default async function OrderDetailsPage({
       userId: user.id,
     },
     include: {
+      preorder: true,
       items: {
         orderBy: {
           createdAt: "asc",
@@ -172,6 +174,7 @@ export default async function OrderDetailsPage({
       <div className="relative z-10 px-4 sm:px-6 lg:px-8 pt-32 pb-12">
         <div className="w-full max-w-6xl mx-auto">
           <section className="rounded-2xl border-4 border-black bg-white p-6 sm:p-8 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
+{order.preorder && <PreorderPaymentPanel  details={{ orderId: order.id, status: order.preorder.status, depositAmount: order.preorder.depositAmount, deliveryAmount: order.preorder.deliveryAmount, deliveryInformation: order.preorder.deliveryInformation, depositPaidAt: order.preorder.depositPaidAt?.toISOString() || null, balancePaidAt: order.preorder.balancePaidAt?.toISOString() || null, readyAt: order.preorder.readyAt?.toISOString() || null, total: order.amount }} />}
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-5 border-b-2 border-black pb-6">
               <div>
                 <Link

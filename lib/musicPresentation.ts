@@ -21,6 +21,12 @@ export function publicMusicMediaUrl(value: unknown): string | null {
   } catch { return null; }
 }
 export function promoMedia(value: unknown): { kind: "video" | "youtube"; url: string } | null {
+  // Public promo objects in the existing raf-media bucket can be pasted as keys.
+  if (typeof value === "string" && value.trim().startsWith("music/promo clips/")) {
+    const key = value.trim();
+    if (key.split("/").some(part => part === "." || part === "..") || /[?#\\]/.test(key)) return null;
+    value = "https://pub-8494bca8e27d43e9b31322d1b7a4dba1.r2.dev/" + key.split("/").map(part => encodeURIComponent(part)).join("/");
+  }
   const safe = publicMusicMediaUrl(value);
   if (!safe) return null;
   const url = new URL(safe);
@@ -35,7 +41,7 @@ export function promoMedia(value: unknown): { kind: "video" | "youtube"; url: st
 export function recordingLabel(title: string) {
   if (/instrumental/i.test(title)) return "Instrumental";
   if (/a\s?cap+p?ella|acapella/i.test(title)) return "Acapella";
-  if (/radio|\bclean\b|\[edit\]|\(edit\)/i.test(title)) return /radio/i.test(title) ? "Radio edit" : "Edit";
+  if (/radio|\bclean\b|\bedit\b/i.test(title)) return /radio/i.test(title) ? "Radio edit" : "Edit";
   if (/extended/i.test(title)) return "Extended version";
   if (/remix/i.test(title)) return "Remix";
   return "Original version";

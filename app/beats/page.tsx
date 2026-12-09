@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/layout/PageHeader";
 
 import Link from "next/link";
 
@@ -59,16 +60,7 @@ export default function BeatsHubPage() {
       </style>
 
       {/* HEADER BANNER — SAME STYLE AS HOMEPAGE */}
-      <header className="w-full bg-black/60 backdrop-blur-sm border-b-4 border-black">
-        <div className="max-w-7xl mx-auto px-6 py-10 text-center">
-          <h1 className="raf-heading text-3xl md:text-5xl lg:text-6xl tracking-wide uppercase text-white">
-            BEATS SECTION
-          </h1>
-          <p className="mt-3 text-[10px] sm:text-xs md:text-sm text-white/80 font-bold">
-            Browse original beats, book music production services, hear examples and learn how the process works.
-          </p>
-        </div>
-      </header>
+      <PageHeader title="Beats & music services" description="Original beats, production services, audio examples and booking." accent="red" />
 
       {/* NAVIGATION IMAGE GRID — 25% WIDER THAN THE PREVIOUS MAX-W-6XL GRID */}
       <section className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 mt-8 sm:mt-12">

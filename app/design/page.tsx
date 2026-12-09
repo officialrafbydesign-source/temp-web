@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/layout/PageHeader";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -83,16 +84,7 @@ export default function DesignPage() {
       <div className="relative z-10 pt-24 pb-20 space-y-12">
         {/* TRUE FULL-WIDTH HEADER */}
         <div className="w-full">
-          <header className="relative left-1/2 w-screen max-w-none -translate-x-1/2 bg-black/60 backdrop-blur-sm border-b-4 border-black">
-            <div className="w-full px-6 py-10 text-center">
-              <h1 className="raf-heading text-3xl md:text-5xl lg:text-6xl tracking-wide uppercase text-white">
-                Design Studio
-              </h1>
-              <p className="mt-3 text-[10px] sm:text-xs md:text-sm text-white/80 font-bold">
-                Explore RAF By Design graphic design services, portfolio work, booking and how the design process works.
-              </p>
-            </div>
-          </header>
+          <PageHeader title="Design studio" description="Graphic design services, selected work and booking." accent="blue" />
         </div>
 
         {/* DESIGN SECTION GRID */}

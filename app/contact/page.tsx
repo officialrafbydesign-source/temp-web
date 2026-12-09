@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/layout/PageHeader";
 
 import { useState } from "react";
 import RafAboutBackground from "@/components/raf/RafAboutBackground";
@@ -59,14 +60,8 @@ export default function ContactPage() {
 
       <RafAboutBackground />
 
-      <div className="relative z-10 pt-28 pb-24">
-        <header className="w-full bg-black border-y-4 border-black">
-          <div className="w-full px-6 py-10 text-center">
-            <h1 className="font-raf text-4xl sm:text-6xl lg:text-7xl uppercase text-white">
-              Contact RAF
-            </h1>
-          </div>
-        </header>
+      <div className="relative z-10 pt-24 pb-24">
+        <PageHeader title="Contact RAF" description="Tell us about your project or ask about our products and services." accent="red" />
 
         <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
           <section className="overflow-hidden rounded-2xl border-4 border-black bg-white shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
