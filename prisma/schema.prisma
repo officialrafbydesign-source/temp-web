@@ -355,6 +355,7 @@ model ArtistUpload {
 //////////////////////
 
 model Product {
+  skuConfig Json?
   preorderDepositPence Int?
   deliveryInformation String?
   isPublished Boolean @default(true)
@@ -623,6 +624,7 @@ model DesignGalleryContent {
 
 // A single physical order is paid in two stages. Order stays pending until BOTH are paid.
 model ClothingPreorder {
+  stockReserved Boolean @default(true)
   orderId String @id
   requestId String @unique
   productId String

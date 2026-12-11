@@ -40,12 +40,11 @@ export async function createPreorder(user: { id: string; email: string }, input:
       const amounts = preorderAmounts(product.salePrice !== null && product.salePrice < product.price ? product.salePrice : product.price, Number(quantity), deposit);
       const variant = product.variants.find(row => row.id === variantId);
       if (!variant) throw new PreorderError("Choose an available size and colour.");
-      const reserved = await tx.productVariant.updateMany({ where: { id: variant.id, productId, stock: { gte: Number(quantity) } }, data: { stock: { decrement: Number(quantity) } } });
-      if (reserved.count !== 1) throw new PreorderError("That quantity is no longer available. Refresh the item and try again.", 409);
+      // Pre-orders are made to order: choosing an existing size/colour is enough; stock is not reserved.
       const order = await tx.order.create({ data: {
         userId: user.id, email: user.email, amount: amounts.total, currency: "gbp", productType: "clothing", productId, variantId, quantity: Number(quantity), status: "pending",
         items: { create: [{ productType: "clothing", productId, variantId, title: `${product.name} — ${variant.size} / ${variant.color}`, quantity: Number(quantity), unitAmount: amounts.unitAmount }] },
-        preorder: { create: { requestId, productId, variantId, quantity: Number(quantity), depositAmount: amounts.depositAmount, deliveryAmount: amounts.deliveryAmount, deliveryInformation: product.deliveryInformation } },
+        preorder: { create: { stockReserved: false, requestId, productId, variantId, quantity: Number(quantity), depositAmount: amounts.depositAmount, deliveryAmount: amounts.deliveryAmount, deliveryInformation: product.deliveryInformation } },
       } });
       return tx.clothingPreorder.findUniqueOrThrow({ where: { orderId: order.id }, include });
     }, { maxWait: 10000, timeout: 15000 });
@@ -72,8 +71,8 @@ function sessionParams(row: PreorderRow, stage: "deposit" | "balance"): Stripe.C
     success_url: `${site}/account/orders/${row.orderId}?preorder=${stage}-submitted`, cancel_url: `${site}/account/orders/${row.orderId}`,
   };
 }
-// DB reservation commits before a Stripe call. Retries use the same persisted ID and stable parameters.
-// Never release inventory on an ambiguous network error: Stripe may have created a payable session.
+// The order commits before Stripe. Retries use its persisted ID and stable parameters.
+// Never cancel on an ambiguous network error: Stripe may have created a payable session.
 export async function depositCheckout(row: PreorderRow, stripe = preorderStripe()) {
   if (row.depositPaidAt) return { orderId: row.orderId, completed: true };
   if (row.status !== "pending_deposit" || row.order.status === "cancelled") throw new PreorderError("This checkout has ended. Start a new pre-order from the product page.", 409, "PREORDER_RESTART");
@@ -86,7 +85,7 @@ export async function depositCheckout(row: PreorderRow, stripe = preorderStripe(
         await productPreorderLock(tx, row.productId);
         const claim = await tx.clothingPreorder.updateMany({ where: { orderId: row.orderId, status: "pending_deposit", depositSessionId: null, depositPaidAt: null }, data: { status: "cancelled" } });
         if (claim.count) {
-          const restored = await tx.productVariant.updateMany({ where: { id: row.variantId, productId: row.productId }, data: { stock: { increment: row.quantity } } });
+          const restored = row.stockReserved !== false ? await tx.productVariant.updateMany({ where: { id: row.variantId, productId: row.productId }, data: { stock: { increment: row.quantity } } }) : { count: 1 };
           if (restored.count !== 1) throw new Error("Reserved option missing; reconcile stock before retrying.");
           await tx.order.updateMany({ where: { id: row.orderId, status: "pending" }, data: { status: "cancelled" } });
         }
@@ -137,7 +136,7 @@ export async function handlePreorderSession(session: Stripe.Checkout.Session, ev
       if (stage !== "deposit" || session.status !== "expired" || session.payment_status === "paid") return;
       const claim = await tx.clothingPreorder.updateMany({ where: { orderId, status: "pending_deposit", depositPaidAt: null, OR: [{ depositSessionId: null }, { depositSessionId: session.id }] }, data: { status: "expired", depositSessionId: session.id } });
       if (claim.count) {
-        const restored = await tx.productVariant.updateMany({ where: { id: row.variantId, productId: row.productId }, data: { stock: { increment: row.quantity } } });
+        const restored = row.stockReserved !== false ? await tx.productVariant.updateMany({ where: { id: row.variantId, productId: row.productId }, data: { stock: { increment: row.quantity } } }) : { count: 1 };
         if (restored.count !== 1) throw new Error("Reserved option missing; reconcile stock before retrying.");
         await tx.order.updateMany({ where: { id: orderId, status: "pending" }, data: { status: "cancelled" } });
       }
@@ -156,7 +155,7 @@ export async function handlePreorderSession(session: Stripe.Checkout.Session, ev
       if (!shipping?.address || shipping.address.country !== "GB") throw new Error("Paid balance is missing its UK delivery address.");
       await tx.clothingPreorder.updateMany({ where: { orderId, balancePaidAt: null, depositPaidAt: { not: null } }, data: { balanceSessionId: session.id, balancePaidAt: new Date(), status: "paid" } });
       await tx.order.update({ where: { id: orderId }, data: { status: "paid", shippingAddress: JSON.parse(JSON.stringify(shipping)) } });
-      // Stock was reserved once before deposit checkout; balance payment never decrements it again.
+      // New pre-orders do not use stock. Legacy reservations were taken only at deposit creation.
     }
   }, { maxWait: 10000, timeout: 15000 });
 }

@@ -8,7 +8,7 @@ export default function PreorderPaymentPanel({ details, admin = false }: { detai
   async function action(value: string) {
     if (busy) return;
     if (value === "balance" && admin && !confirm("Confirm this pre-order is ready for its remaining balance and delivery payment? This opens balance payment in the customer’s account.")) return;
-    if (value === "expire" && !confirm("Expire this unpaid deposit checkout and release its reserved stock? A payment already received will be recorded instead.")) return;
+    if (value === "expire" && !confirm("Expire this unpaid deposit checkout? A payment already received will be recorded instead.")) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await fetch(admin ? "/api/admin/preorders" : `/api/account/orders/${encodeURIComponent(details.orderId)}/preorder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId: details.orderId, action: value }) });

@@ -1,3 +1,5 @@
+import { normaliseClothingRange as normaliseRange } from "@/lib/clothingRanges";
+import { saveClothingWithSkus } from "@/lib/clothingCatalogueWriteServer";
 import { productPreorderLock } from "@/lib/clothingPreorderStock";
 import { parseCustomDeposit, PreorderError, matchingVariantValues } from "@/lib/clothingPreorderPricing";
 import { clothingPreorderAudience, parseDeliveryInformation } from "@/lib/clothingPreorders";
@@ -6,14 +8,6 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authorizeAdminApi } from "@/lib/adminApi";
 import { normaliseTags } from "@/lib/catalogueTags";
-
-const ALLOWED_RANGES = new Set([
-  "originals",
-  "state-of-mind",
-  "4-elements",
-  "keepit100",
-  "accessories-merch",
-]);
 
 function safeNumber(value: any): number | null {
   if (value === undefined || value === null || value === "") return null;
@@ -62,17 +56,6 @@ function normaliseVariants(variants: any[]) {
     }));
 }
 
-function normaliseRange(value: any): string | null {
-  if (!value) return null;
-
-  const range = String(value).trim().toLowerCase();
-
-  if (!ALLOWED_RANGES.has(range)) {
-    return null;
-  }
-
-  return range;
-}
 
 export async function GET() {
   const authorization = await authorizeAdminApi();
@@ -117,6 +100,7 @@ export async function POST(req: Request) {
       salePrice,
       imageUrls,
       sku,
+      skuConfig,
       tags,
       isPublished,
       variants,
@@ -149,8 +133,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const product = await prisma.product.create({
-      data: {
+    const product = await saveClothingWithSkus({
         isPublished: typeof isPublished === "boolean" ? isPublished : !clothingPreorderAudience(parseList(tags)),
         name,
         brand: brand || null,
@@ -163,20 +146,12 @@ export async function POST(req: Request) {
         salePrice: safeNumber(salePrice),
         imageUrls: parseList(imageUrls),
         sku: sku || null,
-        tags: parseList(tags),
-
-        variants: {
-          create: normaliseVariants(variants),
-        },
-      },
-
-      include: {
-        variants: true,
-      },
-    });
+        tags: parseList(tags)
+    }, normaliseVariants(variants), skuConfig);
 
     return NextResponse.json(product);
   } catch (err) {
+    if (err instanceof PreorderError) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error("POST clothing error:", err);
 
     return NextResponse.json(
@@ -204,6 +179,7 @@ export async function PUT(req: Request) {
       salePrice,
       imageUrls,
       sku,
+      skuConfig,
       tags,
       isPublished,
       variants,
@@ -243,21 +219,7 @@ export async function PUT(req: Request) {
       );
     }
 
-    const updatedProduct = await prisma.$transaction(async (tx) => {
-      await productPreorderLock(tx, id);
-      const active = await tx.clothingPreorder.count({ where: { productId: id, status: { in: ["pending_deposit", "deposit_paid", "balance_due"] } } });
-      const keepVariants = active > 0;
-      if (keepVariants) {
-        const current = await tx.productVariant.findMany({ where: { productId: id } });
-        if (!matchingVariantValues(current, normaliseVariants(variants))) throw new PreorderError("This item has open pre-orders. Keep its existing options and remaining stock unchanged; reload the product if stock has changed. You can still update its text and images.", 409);
-      } else await tx.productVariant.deleteMany({ where: { productId: id } });
-
-      return tx.product.update({
-        where: {
-          id,
-        },
-
-        data: {
+    const updatedProduct = await saveClothingWithSkus({
           ...(typeof isPublished === "boolean" ? { isPublished } : {}),
           name,
           brand: brand || null,
@@ -270,16 +232,8 @@ export async function PUT(req: Request) {
           salePrice: safeNumber(salePrice),
           imageUrls: parseList(imageUrls),
           sku: sku || null,
-          tags: parseList(tags),
-
-          ...(keepVariants ? {} : { variants: { create: normaliseVariants(variants) } }),
-        },
-
-        include: {
-          variants: true,
-        },
-      });
-    });
+          tags: parseList(tags)
+    }, normaliseVariants(variants), skuConfig, id);
 
     return NextResponse.json(updatedProduct);
   } catch (err) {

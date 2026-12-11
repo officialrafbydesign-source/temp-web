@@ -1,4 +1,7 @@
 "use client";
+import { clothingRanges, normaliseClothingRange } from "@/lib/clothingRanges";
+import ClothingSkuControls from "../components/ClothingSkuControls";
+import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, isHipHopBrand, newClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
 
 import CatalogueActions from "../components/CatalogueActions";
 import CatalogueTagsInput from "../components/CatalogueTagsInput";
@@ -6,7 +9,7 @@ import { defaultDepositPence } from "@/lib/clothingPreorderPricing";
 import { normaliseTags } from "@/lib/catalogueTags";
 import { clothingPreorderAudience, setClothingPreorderAudience, type ClothingPreorderAudience } from "@/lib/clothingPreorders";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AdminLayout from "../components/AdminLayout";
 import { copyColourVariants, duplicateVariant, hasDuplicateVariants } from "@/lib/catalogueDuplication";
 
@@ -31,6 +34,7 @@ type Product = {
   salePrice?: number | null;
   imageUrls: string[];
   sku?: string | null;
+  skuConfig?: ClothingSkuConfig | null;
   tags: string[];
 
   variants: {
@@ -42,28 +46,7 @@ type Product = {
   }[];
 };
 
-const CLOTHING_RANGES = [
-  {
-    label: "Originals Range",
-    value: "originals",
-  },
-  {
-    label: "State of Mind Range",
-    value: "state-of-mind",
-  },
-  {
-    label: "4 Elements Range",
-    value: "4-elements",
-  },
-  {
-    label: "#KeepIt100 Range",
-    value: "keepit100",
-  },
-  {
-    label: "Accessories / Merch",
-    value: "accessories-merch",
-  },
-];
+const CLOTHING_RANGES = clothingRanges.map(range => ({ value: range.slug, label: range.name === "Other" ? "Other" : `${range.name} Range` }));
 
 const emptyVariant = (): Variant => ({
   size: "",
@@ -76,7 +59,7 @@ function getRangeLabel(value?: string | null) {
   if (!value) return "Unassigned";
 
   return (
-    CLOTHING_RANGES.find((range) => range.value === value)
+    CLOTHING_RANGES.find((range) => range.value === normaliseClothingRange(value))
       ?.label || value
   );
 }
@@ -114,6 +97,7 @@ export default function ProductsAdminPage() {
   const [imageUrls, setImageUrls] = useState("");
 
   const [sku, setSku] = useState("");
+  const [skuConfig, setSkuConfig] = useState<ClothingSkuConfig>(() => newClothingSkuConfig());
   const [tags, setTags] = useState<string[]>([]);
   const [publishAfterSave, setPublishAfterSave] = useState(true);
   const [tagDrafts, setTagDrafts] = useState<Record<string, string[]>>({});
@@ -152,6 +136,13 @@ export default function ProductsAdminPage() {
       sku: "",
     },
   ]);
+
+  const isPreorder = Boolean(clothingPreorderAudience(tags));
+  const generatedSkus = useMemo(() => {
+    if (!skuConfig.enabled) return { result: null, error: "" };
+    try { return { result: generateClothingSkus(brand, skuConfig, variants), error: "" }; }
+    catch (error) { return { result: null, error: error instanceof Error ? error.message : "Check SKU settings." }; }
+  }, [brand, skuConfig, variants]);
 
   async function loadProducts() {
     try {
@@ -240,6 +231,7 @@ export default function ProductsAdminPage() {
     setImageUrls("");
 
     setSku("");
+    setSkuConfig(newClothingSkuConfig());
     setTags([]);
     setPublishAfterSave(true);
 
@@ -316,7 +308,7 @@ export default function ProductsAdminPage() {
 
   function handleDuplicateVariant(index: number) {
     setVariants((current) => [...current, duplicateVariant(current[index])]);
-    setMessage("Variant copied. Change its size or colour before saving; enter its stock and SKU.");
+    setMessage("Variant copied. Change its size or colour before saving. Automatic SKUs update with your options; stock is required only for ordinary items.");
   }
 
   function handleCopyColour() {
@@ -331,7 +323,7 @@ export default function ProductsAdminPage() {
     }
     setVariants((current) => [...current, ...copies]);
     setTargetColour("");
-    setMessage(`${copies.length} size(s) copied to ${targetColour.trim()}. Enter stock and SKUs, then save.`);
+    setMessage(`${copies.length} size(s) copied to ${targetColour.trim()}. Review the options and save. Pre-orders do not need stock; automatic SKUs update with the colour.`);
   }
 
   function handleDuplicate(product: Product) {
@@ -346,7 +338,7 @@ export default function ProductsAdminPage() {
           size: variant.size, color: variant.color, stock: String(variant.stock), sku: variant.sku || "",
         }))
       : [emptyVariant()]);
-    setMessage("Clothing copied into the form. Review the details and stock, then save the new item.");
+    setMessage("Clothing copied into the form. Review details and use a different design code if the automatic SKU is already taken; pre-orders do not need stock.");
   }
 
   function removeVariant(index: number) {
@@ -368,11 +360,11 @@ export default function ProductsAdminPage() {
     );
 
     setRange(
-      product.range || "originals"
+      normaliseClothingRange(product.range) || "originals"
     );
 
     setCategory(
-      product.category || "T-Shirt"
+      product.category || (product.range === "accessories-merch" ? "Accessory" : "T-Shirt")
     );
 
     setDescription(
@@ -390,6 +382,8 @@ export default function ProductsAdminPage() {
     );
 
     setSku(product.sku || "");
+    try { setSkuConfig(parseClothingSkuConfig(product.skuConfig) || { ...newClothingSkuConfig(normaliseClothingRange(product.range) || "originals", product.category || (product.range === "accessories-merch" ? "Accessory" : "T-Shirt")), enabled: false }); }
+    catch { setSkuConfig({ ...newClothingSkuConfig(normaliseClothingRange(product.range) || "originals", product.category || (product.range === "accessories-merch" ? "Accessory" : "T-Shirt")), enabled: false }); }
 
     setTags([...(tagDrafts[product.id] ?? product.tags ?? [])]);
     setPublishAfterSave(product.isPublished !== false);
@@ -451,6 +445,8 @@ export default function ProductsAdminPage() {
   ) {
     e.preventDefault();
 
+    if (skuConfig.enabled && generatedSkus.error) { setMessage(generatedSkus.error); return; }
+
     if (hasDuplicateVariants(variants)) {
       setMessage("Each size and colour combination must be unique. Edit or remove the repeated variant before saving.");
       return;
@@ -487,10 +483,11 @@ export default function ProductsAdminPage() {
             salePrice: null,
 
             imageUrls,
-            sku,
+            sku: skuConfig.enabled ? generatedSkus.result?.sku : sku,
+            skuConfig,
             tags: normaliseTags(tags, clothingTags),
             isPublished: publishAfterSave,
-            variants,
+            variants: skuConfig.enabled ? generatedSkus.result?.variants : variants,
           }),
         }
       );
@@ -648,7 +645,7 @@ export default function ProductsAdminPage() {
             placeholder="Brand"
             value={brand}
             onChange={(e) =>
-              setBrand(e.target.value)
+              { setBrand(e.target.value); if (!isHipHopBrand(e.target.value)) setSkuConfig(current => ({ ...current, enabled: false })); }
             }
           />
 
@@ -662,7 +659,7 @@ export default function ProductsAdminPage() {
               className="border p-2 rounded w-full"
               value={range}
               onChange={(e) =>
-                setRange(e.target.value)
+                { setRange(e.target.value); setSkuConfig(current => ({ ...current, rangeCode: clothingRangeCodes[e.target.value] || "" })); }
               }
             >
               {CLOTHING_RANGES.map(
@@ -694,9 +691,7 @@ export default function ProductsAdminPage() {
               className="border p-2 rounded w-full"
               value={category}
               onChange={(e) =>
-                setCategory(
-                  e.target.value
-                )
+                { setCategory(e.target.value); setSkuConfig(current => ({ ...current, typeCode: clothingTypeCodes[e.target.value.toLowerCase().replace(/[^a-z]/g, "")] || "" })); }
               }
             >
               <option value="T-Shirt">
@@ -745,7 +740,7 @@ export default function ProductsAdminPage() {
               </option>
 
               <option value="Accessory">
-                Accessory
+                Accessories
               </option>
 
               <option value="Other">
@@ -768,14 +763,7 @@ export default function ProductsAdminPage() {
             />
           </label>
 
-          <input
-            className="border p-2 rounded md:col-span-2"
-            placeholder="Main SKU"
-            value={sku}
-            onChange={(e) =>
-              setSku(e.target.value)
-            }
-          />
+          <ClothingSkuControls brand={brand} range={range} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
 
           <input
             className="border p-2 rounded md:col-span-2"
@@ -815,7 +803,7 @@ export default function ProductsAdminPage() {
             <label className="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" checked={publishAfterSave} onChange={e => setPublishAfterSave(e.target.checked)} disabled={submitting} className="h-5 w-5" />Show this item in the shop after saving</label>
             {clothingPreorderAudience(tags) && <label className="block space-y-2 text-sm font-bold">Deposit per item (£){defaultDepositPence(category) !== null ? <p className="font-normal">£{((defaultDepositPence(category) || 0) / 100).toFixed(2)} — fixed for this item type</p> : <><input type="number" min="0.50" max="1000" step="0.01" value={customDeposit} onChange={e => setCustomDeposit(e.target.value)} className="block w-full rounded border bg-white p-3 font-normal" placeholder="Leave blank to keep deposit checkout closed" /><span className="block font-normal text-zinc-600">Required for accessories and other types before deposits open. Must be less than the full item price.</span></>}</label>}
             <label className="block space-y-2 text-sm font-bold">Delivery information<textarea aria-label="Delivery information" rows={4} maxLength={4000} value={deliveryInformation} onChange={e => setDeliveryInformation(e.target.value)} className="block w-full rounded border bg-white p-3 font-normal" placeholder="Delivery options, expected dispatch window and any collection information." /><span className="block font-normal text-zinc-600">Shown at the bottom of this product page. Enter confirmed information only.</span></label>
-            <p className="text-sm leading-6 text-zinc-600">All pre-order collections appear on one page. New pre-order items start hidden. Deposits: T-shirts £5, jumpers £8, hoodies £10 per item. Other types need an amount below. The remaining balance and normal delivery are paid before dispatch, through a payment link you open in Clothing pre-orders. Confirm delivery text before taking deposits. Stock is the number available for pre-order and is reserved during checkout. Open pre-orders keep their existing options and stock protected.</p>
+            <p className="text-sm leading-6 text-zinc-600">All pre-order collections appear on one page. New pre-order items start hidden. Deposits: T-shirts £5, jumpers £8, hoodies £10 per item. Other types need an amount below. The remaining balance and normal delivery are paid before dispatch, through a payment link you open in Clothing pre-orders. Confirm delivery text before taking deposits. Pre-order items do not require a stock count or reserve ordinary stock. Keep the sizes and colours of open pre-orders unchanged. Ordinary items still use stock counts.</p>
           </div>
 
           <CatalogueTagsInput
@@ -842,7 +830,7 @@ export default function ProductsAdminPage() {
           {/* VARIANTS */}
           <div className="md:col-span-2 border border-zinc-200 rounded p-4 space-y-3">
             <h2 className="font-bold text-lg">
-              Variants / Stock
+              {isPreorder ? "Pre-order sizes / colours" : "Variants / Stock"}
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded border border-zinc-200 bg-zinc-50 p-3">
@@ -857,7 +845,7 @@ export default function ProductsAdminPage() {
                 <input aria-label="New colour" value={targetColour} onChange={(e) => setTargetColour(e.target.value)} placeholder="e.g. Navy" className="mt-1 w-full border p-2 rounded" />
               </label>
               <button type="button" disabled={submitting} onClick={handleCopyColour} className="self-end bg-blue-600 text-white px-3 py-2 rounded disabled:opacity-50">Copy sizes to colour</button>
-              <p className="sm:col-span-3 text-sm text-zinc-600">Copies start with zero stock and blank SKUs. Sizes already present in the new colour are skipped.</p>
+              <p className="sm:col-span-3 text-sm text-zinc-600">{isPreorder ? "Copies keep the new sizes and colours; no stock count is needed." : "Copies start with zero stock."} Automatic SKUs update with the new colour. Sizes already present are skipped.</p>
             </div>
 
             {variants.map(
@@ -894,7 +882,7 @@ export default function ProductsAdminPage() {
                     }
                   />
 
-                  <input
+                  {!isPreorder && (<input
                     className="border p-2 rounded"
                     type="number"
                     min="0"
@@ -909,12 +897,13 @@ export default function ProductsAdminPage() {
                         e.target.value
                       )
                     }
-                  />
+                  />)}
 
                   <input
                     className="border p-2 rounded"
                     placeholder="Variant SKU"
-                    value={variant.sku}
+                    value={skuConfig.enabled ? generatedSkus.result?.variants[index]?.sku || "" : variant.sku}
+                    readOnly={skuConfig.enabled}
                     onChange={(e) =>
                       updateVariant(
                         index,
@@ -1193,7 +1182,7 @@ export default function ProductsAdminPage() {
                           </td>
 
                           <td className="p-3">
-                            {totalStock}
+                            {clothingPreorderAudience(product.tags) ? "Pre-order" : totalStock}
                           </td>
 
                           <td className="p-3">
@@ -1311,8 +1300,7 @@ export default function ProductsAdminPage() {
                         </p>
 
                         <p>
-                          Stock:{" "}
-                          {totalStock}
+                          {clothingPreorderAudience(product.tags) ? "Made to order" : `Stock: ${totalStock}`}
                         </p>
 
                         <div>{renderProductTags(product)}</div>
@@ -1330,10 +1318,7 @@ export default function ProductsAdminPage() {
                                 /{" "}
                                 {variant.color ||
                                   "—"}{" "}
-                                — Stock:{" "}
-                                {
-                                  variant.stock
-                                }
+                                {clothingPreorderAudience(product.tags) ? "" : `— Stock: ${variant.stock}`}
                               </p>
                             )
                           )}
