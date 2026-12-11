@@ -2,14 +2,17 @@
 
 import React, { ReactNode, useState } from "react";
 import Link from "next/link";
+import useUnsavedAdminChanges from "./useUnsavedAdminChanges";
 import AdminLogout from "./AdminLogout";
 
 type AdminLayoutProps = {
   children: ReactNode;
+  unsavedChanges?: boolean;
   active?: string; // matches the active prop passed by pages to highlight navigation
 };
 
-export default function AdminLayout({ children, active }: AdminLayoutProps) {
+export default function AdminLayout({ children, active, unsavedChanges = false }: AdminLayoutProps) {
+  useUnsavedAdminChanges(unsavedChanges);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const navItems = [
@@ -50,7 +53,7 @@ export default function AdminLayout({ children, active }: AdminLayoutProps) {
             <Link
               key={item.key}
               href={item.href}
-              className={`block p-2.5 rounded font-medium transition-colors hover:bg-zinc-700 ${
+              className={`block w-fit max-w-full p-2.5 rounded font-medium transition-colors hover:bg-zinc-700 ${
                 active === item.key ? "bg-red-600 text-white font-semibold" : "text-zinc-300"
               }`}
             >

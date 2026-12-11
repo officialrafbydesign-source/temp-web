@@ -1,7 +1,9 @@
 "use client";
+import ClothingImageUpload from "../components/ClothingImageUpload";
+import { appendClothingImageUrls } from "@/lib/clothingImageUpload";
 import { clothingRanges, normaliseClothingRange } from "@/lib/clothingRanges";
 import ClothingSkuControls from "../components/ClothingSkuControls";
-import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, isHipHopBrand, newClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
+import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, isHipHopBrand, newClothingSkuConfig, upgradeClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
 
 import CatalogueActions from "../components/CatalogueActions";
 import CatalogueTagsInput from "../components/CatalogueTagsInput";
@@ -9,7 +11,7 @@ import { defaultDepositPence } from "@/lib/clothingPreorderPricing";
 import { normaliseTags } from "@/lib/catalogueTags";
 import { clothingPreorderAudience, setClothingPreorderAudience, type ClothingPreorderAudience } from "@/lib/clothingPreorders";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import AdminLayout from "../components/AdminLayout";
 import { copyColourVariants, duplicateVariant, hasDuplicateVariants } from "@/lib/catalogueDuplication";
 
@@ -95,6 +97,8 @@ export default function ProductsAdminPage() {
   const [price, setPrice] = useState("");
 
   const [imageUrls, setImageUrls] = useState("");
+  const [imagesUploading, setImagesUploading] = useState(false);
+  const [imageUploadKey, setImageUploadKey] = useState(0);
 
   const [sku, setSku] = useState("");
   const [skuConfig, setSkuConfig] = useState<ClothingSkuConfig>(() => newClothingSkuConfig());
@@ -136,6 +140,17 @@ export default function ProductsAdminPage() {
       sku: "",
     },
   ]);
+
+  const resetBaseline = useRef(true);
+  const [cleanSnapshot, setCleanSnapshot] = useState("");
+  const [copyIsUnsaved, setCopyIsUnsaved] = useState(false);
+  const snapshot = JSON.stringify({ editingId, name, brand, range, category, description, customDeposit, deliveryInformation, price, imageUrls, sku, skuConfig, tags, publishAfterSave, variants });
+  useLayoutEffect(() => {
+    if (resetBaseline.current) { resetBaseline.current = false; setCleanSnapshot(snapshot); }
+  }, [snapshot]);
+  const formDirty = copyIsUnsaved || (Boolean(cleanSnapshot) && snapshot !== cleanSnapshot);
+  const hasUnsavedChanges = formDirty || imagesUploading || Object.keys(tagDrafts).length > 0;
+  const canDiscardForm = () => !formDirty || window.confirm("Discard the unsaved clothing details in this form?");
 
   const isPreorder = Boolean(clothingPreorderAudience(tags));
   const generatedSkus = useMemo(() => {
@@ -212,9 +227,13 @@ export default function ProductsAdminPage() {
     }
   );
 
-  function resetForm() {
+  function resetForm(force = false) {
+    if (imagesUploading) { setMessage("Finish the clothing image upload before changing products."); return; }
+    setImageUploadKey(current => current + 1);
     setEditingId(null);
     setCopyingName(null);
+    if (!force && !canDiscardForm()) return;
+    resetBaseline.current = true; setCopyIsUnsaved(false);
     setSourceColour("");
     setTargetColour("");
 
@@ -327,7 +346,13 @@ export default function ProductsAdminPage() {
   }
 
   function handleDuplicate(product: Product) {
-    handleEdit(product);
+    if (imagesUploading) { setMessage("Finish the clothing image upload before changing products."); return; }
+    if (!canDiscardForm()) return;
+    handleEdit(product, true);
+    setCopyIsUnsaved(true);
+    if (product.skuConfig) {
+      try { const previous = parseClothingSkuConfig(product.skuConfig); if (previous) setSkuConfig(upgradeClothingSkuConfig(previous, normaliseClothingRange(product.range) || "originals", product.category || "T-Shirt")); } catch { /* Edit form already supplies safe defaults. */ }
+    }
     setEditingId(null);
     setCopyingName(product.name);
     setName(`${product.name} (copy)`);
@@ -347,7 +372,11 @@ export default function ProductsAdminPage() {
     );
   }
 
-  function handleEdit(product: Product) {
+  function handleEdit(product: Product, skipPrompt = false) {
+    if (imagesUploading) { setMessage("Finish the clothing image upload before changing products."); return; }
+    if (!skipPrompt && !canDiscardForm()) return;
+    resetBaseline.current = true; setCopyIsUnsaved(false);
+    setImageUploadKey(current => current + 1);
     setEditingId(product.id);
     setCopyingName(null);
     setSourceColour("");
@@ -406,6 +435,7 @@ export default function ProductsAdminPage() {
   }
 
   async function handleDelete(id: string) {
+    if (imagesUploading) { setMessage("Finish the clothing image upload before changing products."); return; }
     const confirmed = confirm(
       "Delete this clothing item?"
     );
@@ -444,7 +474,9 @@ export default function ProductsAdminPage() {
     e: React.FormEvent<HTMLFormElement>
   ) {
     e.preventDefault();
+    if (imagesUploading) { setMessage("Wait for the clothing images to finish uploading before saving."); return; }
 
+    if (skuConfig.enabled && range === "keepit100" && ![1, 2].includes(skuConfig.designColours || 0)) { setMessage("#KeepIt100: choose 1C or 2C in Colours in design."); return; }
     if (skuConfig.enabled && generatedSkus.error) { setMessage(generatedSkus.error); return; }
 
     if (hasDuplicateVariants(variants)) {
@@ -531,7 +563,7 @@ export default function ProductsAdminPage() {
         );
       }
 
-      resetForm();
+      resetForm(true);
     } catch (err: any) {
       console.error(err);
 
@@ -607,7 +639,7 @@ export default function ProductsAdminPage() {
     .filter(Boolean);
 
   return (
-    <AdminLayout active="orders">
+    <AdminLayout active="clothing" unsavedChanges={hasUnsavedChanges}>
       <div className="space-y-8 text-black">
         <h1 className="text-3xl font-bold">
           👕 Clothing Admin
@@ -763,7 +795,9 @@ export default function ProductsAdminPage() {
             />
           </label>
 
-          <ClothingSkuControls brand={brand} range={range} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
+          <ClothingSkuControls brand={brand} range={range} category={category} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
+
+          <ClothingImageUpload key={`${editingId || "new"}:${imageUploadKey}`} disabled={submitting} onBusyChange={setImagesUploading} onUploaded={url => setImageUrls(current => appendClothingImageUrls(current, [url]))} />
 
           <input
             className="border p-2 rounded md:col-span-2"
@@ -942,7 +976,7 @@ export default function ProductsAdminPage() {
 
           <button
             type="submit"
-            disabled={submitting || savingTags.length > 0}
+            disabled={submitting || imagesUploading || savingTags.length > 0}
             className="md:col-span-2 bg-green-600 text-white py-2 rounded hover:bg-green-700 disabled:opacity-50"
           >
             {submitting
@@ -955,7 +989,7 @@ export default function ProductsAdminPage() {
           {(editingId || copyingName) && (
             <button
               type="button"
-              onClick={resetForm}
+              onClick={() => resetForm()}
               className="md:col-span-2 bg-zinc-600 text-white py-2 rounded hover:bg-zinc-700"
             >
               {copyingName ? "Cancel Copy" : "Cancel Edit"}
@@ -1203,7 +1237,7 @@ export default function ProductsAdminPage() {
                               </button>
                               <button type="button" disabled={submitting} onClick={() => handleDuplicate(product)} className="bg-emerald-600 text-white px-3 py-1 rounded hover:bg-emerald-700 disabled:opacity-50">Duplicate</button>
 
-                              <CatalogueActions kind="clothing" id={product.id} isPublished={product.isPublished} disabled={submitting}
+                              <CatalogueActions kind="clothing" id={product.id} isPublished={product.isPublished} disabled={submitting || imagesUploading}
                               onVisibilityChange={(isPublished) => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, isPublished } : item))}
                               onDeleted={() => { setProducts((items) => items.filter((item) => item.id !== product.id)); if (editingId === product.id) resetForm(); }} />
                             </div>
@@ -1337,7 +1371,7 @@ export default function ProductsAdminPage() {
                           </button>
                           <button type="button" disabled={submitting} onClick={() => handleDuplicate(product)} className="bg-emerald-600 text-white px-3 py-1 rounded hover:bg-emerald-700 disabled:opacity-50">Duplicate</button>
 
-                          <CatalogueActions kind="clothing" id={product.id} isPublished={product.isPublished} disabled={submitting}
+                          <CatalogueActions kind="clothing" id={product.id} isPublished={product.isPublished} disabled={submitting || imagesUploading}
                               onVisibilityChange={(isPublished) => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, isPublished } : item))}
                               onDeleted={() => { setProducts((items) => items.filter((item) => item.id !== product.id)); if (editingId === product.id) resetForm(); }} />
                         </div>

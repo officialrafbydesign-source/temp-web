@@ -4,12 +4,12 @@ let current,collision,active,mutations,locks,allowed;
 const db={$queryRawUnsafe:async(q,key)=>{locks.push(key);return[]},$transaction:async cb=>cb(db),product:{findUnique:async()=>current,findFirst:async q=>{assert.ok(locks.includes('raf-clothing-sku-writes'));return collision},create:async q=>{mutations.push(q);return{id:'new',...q.data}},update:async q=>{mutations.push(q);return{id:q.where.id,...q.data}}},productVariant:{deleteMany:async q=>{mutations.push({deleted:q});return{count:1}},updateMany:async q=>{mutations.push(q);return{count:1}}},clothingPreorder:{count:async()=>active}};
 const load=Module._load;Module._load=function(name,parent,main){if(name==='server-only')return{};if(name==='@/lib/prisma')return{prisma:db};if(name==='@/lib/adminApi')return{authorizeAdminApi:async()=>allowed?{authorized:true}:{authorized:false,response:new Response('{}',{status:401})}};if(name==='@/lib/catalogueAdmin')return{catalogueAdminAction:async()=>new Response('{}')};if(name.startsWith('@/lib/'))return load.call(this,path.join(root,'lib',name.slice(6)+'.ts'),parent,main);return load.call(this,name,parent,main)};
 const sku=require('../lib/clothingSku.ts'),{saveClothingWithSkus}=require('../lib/clothingCatalogueWriteServer.ts'),{clothingStock,filterClothing}=require('../lib/clothingPresentation.ts');
-const config=()=>({...sku.newClothingSkuConfig('keepit100','Beanie'),designColours:2});
+const config=()=>({enabled:true,rangeCode:'KIH',designColours:2,typeCode:'H',designCode:'',sizeSuffix:true,colourCodes:{}});
 const ranges=require('../lib/clothingRanges.ts');
 const hat=()=>[{size:'One Size',color:'Navy',stock:0,sku:null}];
 const data=()=>({name:'KeepIt100 Beanie Hat',brand:'HipHop100',range:'keepit100',category:'Beanie',price:20,tags:['raf-preorder-adults'],sku:'untrusted',imageUrls:[]});
 test.beforeEach(()=>{current={id:'existing',skuConfig:null,variants:hat().map(v=>({...v,id:'stable',stock:7}))};collision=null;active=0;mutations=[];locks=[];allowed=true});
-test('the supplied one-size beanie generates exactly HH-KIH-2C-H-NA',()=>{const result=sku.generateClothingSkus('HipHop100',config(),hat());assert.equal(result.sku,'HH-KIH-2C-H-NA');assert.equal(result.variants[0].sku,result.sku);assert.equal(hat()[0].sku,null)});
+test('the saved legacy one-size beanie generates exactly HH-KIH-2C-H-NA',()=>{const result=sku.generateClothingSkus('HipHop100',config(),hat());assert.equal(result.sku,'HH-KIH-2C-H-NA');assert.equal(result.variants[0].sku,result.sku);assert.equal(hat()[0].sku,null)});
 test('design colour count is independent of garment colours; sized variants use stable optional suffixes',()=>{const variants=[{size:'M',color:'Navy'},{size:'L',color:'Black'}],c={...config(),typeCode:'T',designColours:1};assert.deepEqual(sku.generateClothingSkus('HipHop100',c,variants).variants.map(x=>x.sku),['HH-KIH-1C-T-NA-M','HH-KIH-1C-T-BK-L']);assert.equal(sku.generateClothingSkus('HipHop100',{...c,sizeSuffix:false},variants).variants[0].sku,'HH-KIH-1C-T-NA')});
 test('range/type/colour codes can be changed deliberately; a design code distinguishes another design',()=>{const c={...config(),rangeCode:'CUSTOM',typeCode:'CAP',designCode:'02',colourCodes:{'navy blue':'NV'}};assert.equal(sku.generateClothingSkus('HipHop100',c,[{size:'OS',color:'Navy Blue'}]).sku,'HH-CUSTOM-2C-CAP-02-NV')});
 test('unknown colours and ambiguous variant codes require correction rather than guessing',()=>{assert.throws(()=>sku.generateClothingSkus('HipHop100',config(),[{size:'OS',color:'New colour'}]),/colour abbreviation/);assert.throws(()=>sku.generateClothingSkus('HipHop100',{...config(),colourCodes:{navy:'XX',black:'XX'}},[{size:'OS',color:'Navy'},{size:'OS',color:'Black'}]),/separate colour/);assert.throws(()=>sku.generateClothingSkus('HipHop100',config(),[{size:'OS',color:'Navy'},{size:'One Size',color:'Navy'}]),/same SKU/);assert.equal(sku.clothingColourCode('__proto__'),'')});
@@ -29,3 +29,39 @@ for(const [label,file]of[['admin','../app/api/admin/clothing/route.ts'],['legacy
  test(label+' rejects unauthorised saves before reading input',async()=>{allowed=false;assert.equal((await api.POST({json(){throw Error('must not read')}})).status,401);assert.equal(mutations.length,0)});
  test(label+' accepts Other and saves the old accessories range as Other while retaining its product category',async()=>{for(const range of ['other','accessories-merch']){const response=await api.POST(request({...data(),range,category:'Accessory',sku:'',variants:hat()}));assert.equal(response.status,200);const saved=await response.json();assert.equal(saved.range,'other');assert.equal(saved.category,'Accessory')}});
 }
+
+const modern=(range='keepit100',category='T-Shirt')=>({...sku.newClothingSkuConfig(range,category),designColours:range==='keepit100'?2:null});
+test('new rule maps owner ranges, garment types and exact colour codes',()=>{
+ assert.deepEqual(ranges.clothingRanges.map(x=>x.code),['OR','SM','4E','KH','OTH']);
+ assert.equal(sku.clothingTypeCodes.hoodie,'H');assert.equal(sku.clothingTypeCodes.jumper,'J');
+ assert.deepEqual(['red','blue','black','green','purple','white'].map(colour=>sku.clothingColourCode(colour)),['R','BL','BA','G','P','W']);
+});
+test('new format orders size/audience before colour; adult and kids share no codes',()=>{
+ const rows=[{size:'S',color:'Red'},{size:'XL',color:'Black'}];
+ assert.deepEqual(sku.generateClothingSkus('HipHop100',modern(),rows).variants.map(x=>x.sku),['HH-KH-2C-T-SA-R','HH-KH-2C-T-XLA-BA']);
+ assert.equal(sku.generateClothingSkus('HipHop100',{...modern(),audience:'kids'},rows).variants[0].sku,'HH-KH-2C-T-SK-R');
+ assert.equal(sku.generateClothingSkus('HipHop100',modern('originals','Hoodie'),[{size:'M',color:'White'}]).sku,'HH-OR-H-MA-W');
+ assert.equal(sku.generateClothingSkus('HipHop100',modern('other','Hat'),[{size:'OS',color:'Navy'}]).sku,'HH-OTH-C-A-NA');
+});
+test('blank old overrides no longer block copied products; invalid codes identify their field',()=>{
+ const c={...modern(),colourCodes:{navy:'',red:' '}};
+ assert.equal(sku.generateClothingSkus('HipHop100',c,[{size:'S',color:'Red'}]).sku,'HH-KH-2C-T-SA-R');
+ for(const [change,label]of [[{rangeCode:'HH-KH'},'Range abbreviation'],[{typeCode:'T-S'},'Product type abbreviation'],[{designCode:'!'},'Design code'],[{colourCodes:{red:'R-1'}},'red colour abbreviation']])assert.throws(()=>sku.parseClothingSkuConfig({...c,...change}),new RegExp(label));
+ assert.throws(()=>sku.generateClothingSkus('HipHop100',{...c,colourCodes:{mystery:''}},[{size:'S',color:'Mystery'}]),/colour abbreviation for Mystery/);
+});
+test('copy conversion uses new defaults while preserving configured new kids settings',()=>{
+ const old=config(),converted=sku.upgradeClothingSkuConfig(old,'keepit100','Hoodie');
+ assert.equal(converted.rangeCode,'KH');assert.equal(converted.typeCode,'H');assert.equal(old.rangeCode,'KIH');
+ const kid={...modern(),audience:'kids',colourCodes:{red:'R'}};assert.deepEqual(sku.upgradeClothingSkuConfig(kid,'keepit100','T-Shirt'),kid);
+});
+test('both APIs generate and persist authoritative new rules, with optional count outside KeepIt100',async()=>{
+ for(const file of ['../app/api/admin/clothing/route.ts','../app/api/clothing/route.ts']){
+  const api=require(file);const response=await api.POST(new Request('https://qa.invalid/api/admin/clothing',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...data(),range:'originals',category:'Hoodie',skuConfig:modern('originals','Hoodie'),variants:[{size:'M',color:'Black',stock:0}]})}));
+  assert.equal(response.status,200);const saved=await response.json();assert.equal(saved.sku,'HH-OR-H-MA-BA');assert.equal(saved.skuConfig.version,2);
+ }
+});
+test('new KeepIt100 count remains required and new variants always distinguish size',async()=>{
+ await assert.rejects(saveClothingWithSkus(data(),hat(),{...modern(),designColours:null}),/1C or 2C/);
+ assert.throws(()=>sku.parseClothingSkuConfig({...modern(),audience:'none'}),/Adult or Kids/);
+ assert.throws(()=>sku.generateClothingSkus('HipHop100',modern(),[{size:'S',color:'Red'},{size:'S',color:'Red'}]),/same SKU/);
+});
