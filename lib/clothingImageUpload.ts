@@ -36,3 +36,9 @@ export function confirmClothingImageUpload(instructions: ClothingImageInstructio
 export function appendClothingImageUrls(current: string, urls: readonly string[]) {
   return [...new Set([...current.split(",").map(value => value.trim()).filter(Boolean), ...urls])].join(", ");
 }
+
+export function removeClothingImageUrl(current: string, index: number) {
+  const images = current.split(",").map(value => value.trim()).filter(Boolean);
+  if (!Number.isInteger(index) || index < 0 || index >= images.length) return current;
+  return images.filter((_, position) => position !== index).join(", ");
+}

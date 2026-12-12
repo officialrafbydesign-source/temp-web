@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { clothingPreorderAudience } from "@/lib/clothingPreorders";
 import { PreorderError, matchingVariantValues } from "@/lib/clothingPreorderPricing";
 import { productPreorderLock } from "@/lib/clothingPreorderStock";
-import { generateClothingSkus, parseClothingSkuConfig } from "@/lib/clothingSku";
+import { generateClothingSkus, prepareClothingSkuConfig, parseClothingSkuConfig } from "@/lib/clothingSku";
 
 type Variant = { size: string; color: string; stock: number; sku: string | null };
 export async function saveClothingWithSkus(data: Record<string, any>, variants: Variant[], configInput: unknown, id?: string) {
@@ -21,8 +21,8 @@ export async function saveClothingWithSkus(data: Record<string, any>, variants: 
     const key = (v: { size: string; color: string }) => JSON.stringify([v.size, v.color]);
     variants = variants.map(v => ({ ...v, stock: preorder ? current?.variants.find(old => key(old) === key(v))?.stock || 0 : v.stock }));
     if (config?.enabled) {
-      if (data.range === "keepit100" && ![1, 2].includes(config.designColours || 0)) throw new PreorderError("#KeepIt100 designs use either 1C or 2C. Choose one or two design colours.");
-      try { const generated = generateClothingSkus(data.brand, config, variants); next.sku = generated.sku; variants = generated.variants; }
+      if (data.range === "keepit100" && config.designColours !== null && ![1, 2].includes(config.designColours)) throw new PreorderError("#KeepIt100: choose 1C, 2C or omit the design colour count.");
+      try { config = prepareClothingSkuConfig(config, data.range); const generated = generateClothingSkus(data.brand, config, variants); next.sku = generated.sku; variants = generated.variants; }
       catch (error) { throw new PreorderError(error instanceof Error ? error.message : "Check SKU settings."); }
     }
     if (configInput !== undefined) next.skuConfig = config === null ? Prisma.DbNull : config as Prisma.InputJsonValue;

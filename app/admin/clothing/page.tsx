@@ -1,9 +1,9 @@
 "use client";
 import ClothingImageUpload from "../components/ClothingImageUpload";
-import { appendClothingImageUrls } from "@/lib/clothingImageUpload";
+import { appendClothingImageUrls, removeClothingImageUrl } from "@/lib/clothingImageUpload";
 import { clothingRanges, normaliseClothingRange } from "@/lib/clothingRanges";
 import ClothingSkuControls from "../components/ClothingSkuControls";
-import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, isHipHopBrand, newClothingSkuConfig, upgradeClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
+import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, prepareClothingSkuConfig, isHipHopBrand, newClothingSkuConfig, upgradeClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
 
 import CatalogueActions from "../components/CatalogueActions";
 import CatalogueTagsInput from "../components/CatalogueTagsInput";
@@ -155,9 +155,9 @@ export default function ProductsAdminPage() {
   const isPreorder = Boolean(clothingPreorderAudience(tags));
   const generatedSkus = useMemo(() => {
     if (!skuConfig.enabled) return { result: null, error: "" };
-    try { return { result: generateClothingSkus(brand, skuConfig, variants), error: "" }; }
+    try { return { result: generateClothingSkus(brand, prepareClothingSkuConfig(skuConfig, range), variants), error: "" }; }
     catch (error) { return { result: null, error: error instanceof Error ? error.message : "Check SKU settings." }; }
-  }, [brand, skuConfig, variants]);
+  }, [brand, range, skuConfig, variants]);
 
   async function loadProducts() {
     try {
@@ -476,7 +476,7 @@ export default function ProductsAdminPage() {
     e.preventDefault();
     if (imagesUploading) { setMessage("Wait for the clothing images to finish uploading before saving."); return; }
 
-    if (skuConfig.enabled && range === "keepit100" && ![1, 2].includes(skuConfig.designColours || 0)) { setMessage("#KeepIt100: choose 1C or 2C in Colours in design."); return; }
+    if (skuConfig.enabled && range === "keepit100" && skuConfig.designColours !== null && ![1, 2].includes(skuConfig.designColours)) { setMessage("#KeepIt100: choose 1C, 2C or omit the design colour count."); return; }
     if (skuConfig.enabled && generatedSkus.error) { setMessage(generatedSkus.error); return; }
 
     if (hasDuplicateVariants(variants)) {
@@ -691,7 +691,7 @@ export default function ProductsAdminPage() {
               className="border p-2 rounded w-full"
               value={range}
               onChange={(e) =>
-                { setRange(e.target.value); setSkuConfig(current => ({ ...current, rangeCode: clothingRangeCodes[e.target.value] || "" })); }
+                { setRange(e.target.value); setSkuConfig(current => ({ ...current, rangeCode: clothingRangeCodes[e.target.value] || "", element: undefined })); }
               }
             >
               {CLOTHING_RANGES.map(
@@ -813,18 +813,21 @@ export default function ProductsAdminPage() {
           {imageList.length > 0 && (
             <div className="md:col-span-2">
               <p className="font-semibold mb-2">
-                Image Preview
+                Image Preview — save the item after removing photos
               </p>
 
               <div className="flex flex-wrap gap-3">
                 {imageList.map(
-                  (url) => (
+                  (url, index) => (
+                    <div key={`${url}:${index}`} className="w-32 space-y-2">
                     <img
-                      key={url}
                       src={url}
-                      alt="Product preview"
+                      alt={`Product photo ${index + 1}`}
                       className="w-32 aspect-square object-cover rounded border"
                     />
+                    <button type="button" aria-label={`Remove photo ${index + 1}`} disabled={submitting || imagesUploading} onClick={() => setImageUrls(current => removeClothingImageUrl(current, index))} className="w-full rounded border border-red-300 px-2 py-2 text-sm font-bold text-red-800 disabled:opacity-40">Remove photo</button>
+                    {index === 0 && <p className="text-xs text-zinc-600">Cover image</p>}
+                    </div>
                   )
                 )}
               </div>

@@ -15,3 +15,12 @@ test('missing credentials return a safe actionable error',async()=>{delete proce
 test('browser accepts only the expected signed endpoint and clothing folder instructions',async()=>{const auth=await instructions();assert.equal(upload.clothingImageInstructions(auth).folder,upload.clothingImageFolder);for(const change of [{uploadUrl:'https://api.cloudinary.com.evil.invalid/upload'},{folder:'Gallery Pics'},{publicId:'wrong'},{signature:'invalid'},{params:{...auth.params,folder:'other'}}])assert.throws(()=>upload.clothingImageInstructions({...auth,...change}),/confirmed/)});
 test('only the matching public Cloudinary image URL is accepted after upload, including encoded folder spaces',async()=>{const auth=await instructions(),result=image(auth);assert.equal(upload.confirmClothingImageUpload(auth,result),result.secure_url);for(const change of [{public_id:'wrong'},{asset_folder:'Wrong folder'},{folder:'Gallery Pics'},{resource_type:'video'},{type:'authenticated'},{format:'pdf'},{bytes:20_000_000},{secure_url:'https://evil.invalid/image.png'},{secure_url:result.secure_url.replace('qa-cloud','other-cloud')},{secure_url:result.secure_url+'?token=secret'}])assert.throws(()=>upload.confirmClothingImageUpload(auth,{...result,...change}),/could not be confirmed/)});
 test('uploaded URLs append without erasing, reordering or duplicating existing product images',()=>{assert.equal(upload.appendClothingImageUrls(' https://images.invalid/front.png, https://images.invalid/back.png ',['https://images.invalid/front.png','https://images.invalid/side.png']),'https://images.invalid/front.png, https://images.invalid/back.png, https://images.invalid/side.png')});
+
+test('removing a product photo preserves the others in order and permits removing the last image',()=>{
+ const { removeClothingImageUrl }=require('../lib/clothingImageUpload.ts');
+ const photos='https://example.invalid/one.png, https://example.invalid/two.png, https://example.invalid/three.png';
+ assert.equal(removeClothingImageUrl(photos,0),'https://example.invalid/two.png, https://example.invalid/three.png');
+ assert.equal(removeClothingImageUrl(photos,1),'https://example.invalid/one.png, https://example.invalid/three.png');
+ assert.equal(removeClothingImageUrl('https://example.invalid/one.png',0),'');
+ assert.equal(removeClothingImageUrl(photos,-1),photos);assert.equal(removeClothingImageUrl(photos,3),photos);
+});

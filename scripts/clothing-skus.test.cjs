@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),Module=require('node:module');
 const root=path.resolve(__dirname,'..');require('ts-node').register({transpileOnly:true,compilerOptions:{module:'CommonJS',moduleResolution:'Node'}});
 let current,collision,active,mutations,locks,allowed;
-const db={$queryRawUnsafe:async(q,key)=>{locks.push(key);return[]},$transaction:async cb=>cb(db),product:{findUnique:async()=>current,findFirst:async q=>{assert.ok(locks.includes('raf-clothing-sku-writes'));return collision},create:async q=>{mutations.push(q);return{id:'new',...q.data}},update:async q=>{mutations.push(q);return{id:q.where.id,...q.data}}},productVariant:{deleteMany:async q=>{mutations.push({deleted:q});return{count:1}},updateMany:async q=>{mutations.push(q);return{count:1}}},clothingPreorder:{count:async()=>active}};
+const db={$queryRawUnsafe:async(q,key)=>{locks.push(key);return[]},$transaction:async cb=>cb(db),product:{findUnique:async()=>current,findFirst:async q=>{assert.ok(locks.includes('raf-clothing-sku-writes'));return typeof collision==='function'?collision(q):collision},create:async q=>{mutations.push(q);return{id:'new',...q.data}},update:async q=>{mutations.push(q);return{id:q.where.id,...q.data}}},productVariant:{deleteMany:async q=>{mutations.push({deleted:q});return{count:1}},updateMany:async q=>{mutations.push(q);return{count:1}}},clothingPreorder:{count:async()=>active}};
 const load=Module._load;Module._load=function(name,parent,main){if(name==='server-only')return{};if(name==='@/lib/prisma')return{prisma:db};if(name==='@/lib/adminApi')return{authorizeAdminApi:async()=>allowed?{authorized:true}:{authorized:false,response:new Response('{}',{status:401})}};if(name==='@/lib/catalogueAdmin')return{catalogueAdminAction:async()=>new Response('{}')};if(name.startsWith('@/lib/'))return load.call(this,path.join(root,'lib',name.slice(6)+'.ts'),parent,main);return load.call(this,name,parent,main)};
 const sku=require('../lib/clothingSku.ts'),{saveClothingWithSkus}=require('../lib/clothingCatalogueWriteServer.ts'),{clothingStock,filterClothing}=require('../lib/clothingPresentation.ts');
 const config=()=>({enabled:true,rangeCode:'KIH',designColours:2,typeCode:'H',designCode:'',sizeSuffix:true,colourCodes:{}});
@@ -13,13 +13,13 @@ test('the saved legacy one-size beanie generates exactly HH-KIH-2C-H-NA',()=>{co
 test('design colour count is independent of garment colours; sized variants use stable optional suffixes',()=>{const variants=[{size:'M',color:'Navy'},{size:'L',color:'Black'}],c={...config(),typeCode:'T',designColours:1};assert.deepEqual(sku.generateClothingSkus('HipHop100',c,variants).variants.map(x=>x.sku),['HH-KIH-1C-T-NA-M','HH-KIH-1C-T-BK-L']);assert.equal(sku.generateClothingSkus('HipHop100',{...c,sizeSuffix:false},variants).variants[0].sku,'HH-KIH-1C-T-NA')});
 test('range/type/colour codes can be changed deliberately; a design code distinguishes another design',()=>{const c={...config(),rangeCode:'CUSTOM',typeCode:'CAP',designCode:'02',colourCodes:{'navy blue':'NV'}};assert.equal(sku.generateClothingSkus('HipHop100',c,[{size:'OS',color:'Navy Blue'}]).sku,'HH-CUSTOM-2C-CAP-02-NV')});
 test('unknown colours and ambiguous variant codes require correction rather than guessing',()=>{assert.throws(()=>sku.generateClothingSkus('HipHop100',config(),[{size:'OS',color:'New colour'}]),/colour abbreviation/);assert.throws(()=>sku.generateClothingSkus('HipHop100',{...config(),colourCodes:{navy:'XX',black:'XX'}},[{size:'OS',color:'Navy'},{size:'OS',color:'Black'}]),/separate colour/);assert.throws(()=>sku.generateClothingSkus('HipHop100',config(),[{size:'OS',color:'Navy'},{size:'One Size',color:'Navy'}]),/same SKU/);assert.equal(sku.clothingColourCode('__proto__'),'')});
-test('invalid configuration and non-HipHop automatic codes are rejected',()=>{for(const change of [{rangeCode:'bad-code'},{designColours:null},{designColours:0},{designColours:1.5},{typeCode:''},{designCode:'!'}])assert.throws(()=>sku.generateClothingSkus('HipHop100',{...config(),...change},hat()));assert.throws(()=>sku.generateClothingSkus('Other',config(),hat()),/HipHop100/)});
+test('invalid configuration and non-HipHop automatic codes are rejected',()=>{for(const change of [{rangeCode:'bad-code'},{designColours:0},{designColours:1.5},{typeCode:''},{designCode:'!'}])assert.throws(()=>sku.generateClothingSkus('HipHop100',{...config(),...change},hat()));assert.throws(()=>sku.generateClothingSkus('Other',config(),hat()),/HipHop100/)});
 test('server generates authoritative SKUs, stores the explicit design settings and starts pre-orders without inventory',async()=>{await saveClothingWithSkus(data(),hat(),config());const saved=mutations[0].data;assert.equal(saved.sku,'HH-KIH-2C-H-NA');assert.equal(saved.variants.create[0].sku,saved.sku);assert.equal(saved.variants.create[0].stock,0);assert.equal(saved.skuConfig.designColours,2)});
 test('a conflicting product SKU fails before source data or variants are mutated',async()=>{collision={name:'Another hat'};await assert.rejects(saveClothingWithSkus(data(),hat(),config()),/already used by Another hat/);assert.equal(mutations.length,0)});
 test('older clients preserve an existing automatic configuration instead of replacing its generated SKU',async()=>{current.skuConfig=config();await saveClothingWithSkus(data(),hat(),undefined,'existing');const saved=mutations.at(-1).data;assert.equal(saved.sku,'HH-KIH-2C-H-NA');assert.equal(Object.hasOwn(saved,'skuConfig'),false);assert.equal(saved.variants.create[0].stock,7)});
 test('manual SKU products remain manual and ordinary inventory values are preserved',async()=>{const manual={...data(),brand:'Other',tags:[],sku:'MANUAL'};await saveClothingWithSkus(manual,[{...hat()[0],stock:5,sku:'MANUAL-NAVY'}],undefined);assert.equal(mutations[0].data.sku,'MANUAL');assert.equal(mutations[0].data.variants.create[0].stock,5);assert.equal(Object.hasOwn(mutations[0].data,'skuConfig'),false)});
 test('active pre-order option IDs and inventory survive SKU updates; removing their options is rejected',async()=>{active=1;await saveClothingWithSkus(data(),hat(),config(),'existing');assert.equal(mutations[0].where.id,'stable');assert.equal(Object.hasOwn(mutations[0].data,'stock'),false);assert.equal(Object.hasOwn(mutations.at(-1).data,'variants'),false);mutations=[];await assert.rejects(saveClothingWithSkus(data(),[{...hat()[0],color:'Black'}],config(),'existing'),/open pre-orders/);assert.equal(mutations.length,0)});
-test('KeepIt100 accepts only its one- and two-colour design versions',async()=>{await assert.rejects(saveClothingWithSkus(data(),hat(),{...config(),designColours:3}),/1C or 2C/);assert.equal(mutations.length,0)});
+test('KeepIt100 accepts only its one- and two-colour design versions',async()=>{await assert.rejects(saveClothingWithSkus(data(),hat(),{...config(),designColours:3}),/1C, 2C/);assert.equal(mutations.length,0)});
 test('range rules include Other/OTH and remove Accessories from range choices',()=>{assert.deepEqual(ranges.clothingRanges.map(x=>x.slug),['originals','state-of-mind','4-elements','keepit100','other']);assert.equal(sku.newClothingSkuConfig('other','Beanie').rangeCode,'OTH');assert.equal(sku.newClothingSkuConfig('accessories-merch','Beanie').rangeCode,'OTH');assert.equal(sku.clothingRangeCodes['accessories-merch'],undefined);assert.equal(ranges.normaliseClothingRange(' Other '),'other')});
 test('Other catalogue filtering keeps earlier accessories assignments visible without changing their category or SKU',()=>{const old={id:'old',name:'Navy beanie',price:20,range:'accessories-merch',category:'Beanie',sku:'KEEP-THIS'};const result=filterClothing([old,{...old,id:'new',range:'other'},{...old,id:'different',range:'originals'}],{range:'other',category:'all',query:'',inStock:false,sort:'newest'});assert.deepEqual(result.map(x=>x.id),['old','new']);assert.equal(old.category,'Beanie');assert.equal(old.sku,'KEEP-THIS');assert.equal(old.range,'accessories-merch')});
 test('pre-order catalogue items do not report out-of-stock counts; the in-stock filter remains for ordinary inventory',()=>{const base={id:'hat',name:'Hat',price:20,variants:[{...hat()[0],id:'v',stock:0}]};assert.equal(clothingStock({...base,tags:['raf-preorder-adults']}),null);assert.equal(clothingStock(base),0);const rows=filterClothing([{...base,tags:['raf-preorder-adults']},{...base,id:'normal',variants:[{...base.variants[0],stock:2}]}],{range:'all',category:'all',query:'',inStock:true,sort:'newest'});assert.deepEqual(rows.map(x=>x.id),['normal'])});
@@ -60,8 +60,45 @@ test('both APIs generate and persist authoritative new rules, with optional coun
   assert.equal(response.status,200);const saved=await response.json();assert.equal(saved.sku,'HH-OR-H-MA-BA');assert.equal(saved.skuConfig.version,2);
  }
 });
-test('new KeepIt100 count remains required and new variants always distinguish size',async()=>{
- await assert.rejects(saveClothingWithSkus(data(),hat(),{...modern(),designColours:null}),/1C or 2C/);
+test('design colour count can be omitted for KeepIt100 and new variants always distinguish size',async()=>{
+ await saveClothingWithSkus(data(),hat(),{...modern(),designColours:null});
+ assert.equal(mutations[0].data.sku,'HH-KH-T-A-NA');
  assert.throws(()=>sku.parseClothingSkuConfig({...modern(),audience:'none'}),/Adult or Kids/);
  assert.throws(()=>sku.generateClothingSkus('HipHop100',modern(),[{size:'S',color:'Red'},{size:'S',color:'Red'}]),/same SKU/);
+});
+
+test('4 Elements subtype differentiates the main SKU and every variant',()=>{
+ const rows=[{size:'S',color:'Green'},{size:'M',color:'Green'}],results=[];
+ for(const element of ['M','B','D','G']){
+  const c=sku.prepareClothingSkuConfig({...modern('4-elements'),audience:'kids',element},'4-elements');
+  const result=sku.generateClothingSkus('HipHop100',c,rows);results.push(result.sku);
+  assert.equal(result.sku,`HH-4E${element}-T-K`);assert.equal(result.variants[0].sku,`HH-4E${element}-T-SK-G`);
+ }
+ assert.equal(new Set(results).size,4);
+ assert.throws(()=>sku.prepareClothingSkuConfig(modern('4-elements'),'4-elements'),/Choose the 4 Elements/);
+ assert.equal(sku.prepareClothingSkuConfig({...modern('4-elements'),rangeCode:'4ED'},'4-elements').element,'D');
+ assert.throws(()=>sku.parseClothingSkuConfig({...modern('4-elements'),element:'X'}),/MC, Bboy, DJ or Graff/);
+});
+test('design colour count is optional everywhere and explicit choices are retained',async()=>{
+ for(const range of ['keepit100','4-elements','originals']){
+  const c={...modern(range),designColours:null,...(range==='4-elements'?{element:'D'}:{})};
+  await saveClothingWithSkus({...data(),range},[{size:'S',color:'Green',stock:0,sku:null}],c);
+  assert.ok(!mutations.at(-1).data.sku.includes('nullC'));assert.ok(!mutations.at(-1).data.sku.includes('-1C-'));
+ }
+ const c=sku.prepareClothingSkuConfig({...modern('4-elements'),designColours:1,element:'D'},'4-elements');
+ assert.equal(sku.generateClothingSkus('HipHop100',c,[{size:'S',color:'Green'}]).sku,'HH-4ED-1C-T-SA-G');
+});
+test('DJ can save alongside Bboy; an actual duplicate DJ SKU is still rejected',async()=>{
+ const rows=[{size:'S',color:'Green',stock:0,sku:null},{size:'M',color:'Green',stock:0,sku:null}];
+ const bboy=sku.generateClothingSkus('HipHop100',sku.prepareClothingSkuConfig({...modern('4-elements'),element:'B',audience:'kids'},'4-elements'),rows);
+ const stored=new Set([bboy.sku,...bboy.variants.map(v=>v.sku)]);
+ collision=q=>q.where.OR.some(item=>item.sku&&stored.has(item.sku.equals)||item.variants?.some.OR.some(v=>stored.has(v.sku.equals)))?{name:'Bboy Kids'}:null;
+ const settings={...modern('4-elements'),element:'D',audience:'kids'};
+ await saveClothingWithSkus({...data(),range:'4-elements'},rows,settings);
+ const saved=mutations.at(-1).data;assert.equal(saved.sku,'HH-4ED-T-K');assert.equal(saved.skuConfig.rangeCode,'4ED');assert.equal(saved.skuConfig.element,'D');
+ for(const code of [saved.sku,...saved.variants.create.map(v=>v.sku)])stored.add(code);
+ mutations=[];await assert.rejects(saveClothingWithSkus({...data(),range:'4-elements'},rows,settings),/already used/);assert.equal(mutations.length,0);
+});
+test('misplaced audience design code cannot generate K-A or A-K SKUs',()=>{
+ for(const designCode of ['K','A'])assert.throws(()=>sku.generateClothingSkus('HipHop100',{...modern('4-elements'),designCode},[{size:'S',color:'Green'}]),/A.K belongs in SKU audience/);
 });
