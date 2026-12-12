@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),Module=require('node:module');
 const root=path.resolve(__dirname,'..');require(path.join(root,'node_modules/ts-node')).register({transpileOnly:true,compilerOptions:{module:'CommonJS',moduleResolution:'Node'}});
 let authorised=true,rows=[],mutations=0,reads=[];
-const table={findMany:async args=>{reads.push(args);return rows},create:async({data})=>{if(rows.some(row=>row.key===data.key))throw Object.assign(Error('duplicate'),{code:'P2002'});mutations++;const row={...data,updatedAt:new Date('2026-12-08T19:00:00Z')};rows.push(row);return row},updateMany:async({where,data})=>{const row=rows.find(row=>row.key===where.key&&row.updatedAt.getTime()===where.updatedAt.getTime());if(!row)return{count:0};Object.assign(row,data,{updatedAt:new Date('2026-12-08T19:01:00Z')});mutations++;return{count:1}},findUnique:async({where})=>rows.find(row=>row.key===where.key)||null};const db={designGalleryContent:table,$transaction:async cb=>cb(db)};
+const table={findMany:async args=>{reads.push(args);return rows.filter(row=>!args.where?.key?.not||row.key!==args.where.key.not)},create:async({data})=>{if(rows.some(row=>row.key===data.key))throw Object.assign(Error('duplicate'),{code:'P2002'});mutations++;const row={...data,updatedAt:new Date('2026-12-08T19:00:00Z')};rows.push(row);return row},updateMany:async({where,data})=>{const row=rows.find(row=>row.key===where.key&&row.updatedAt.getTime()===where.updatedAt.getTime());if(!row)return{count:0};Object.assign(row,data,{updatedAt:new Date('2026-12-08T19:01:00Z')});mutations++;return{count:1}},findUnique:async({where})=>rows.find(row=>row.key===where.key)||null};const db={designGalleryContent:table,$transaction:async cb=>cb(db)};
 const load=Module._load;Module._load=function(name,parent,main){if(name==='server-only')return{};if(name==='@/lib/prisma')return{prisma:db};if(name==='@/lib/adminApi')return{authorizeAdminApi:async()=>authorised?{authorized:true}:{authorized:false,response:new Response('{}',{status:401})}};if(name.startsWith('@/lib/'))return load.call(this,path.join(root,'lib',name.slice(6)+'.ts'),parent,main);return load.call(this,name,parent,main)};
 const gallery=require(path.join(root,'lib/designGallery.ts')),api=require(path.join(root,'app/api/admin/design-gallery/route.ts')),publicApi=require(path.join(root,'app/api/design-gallery-content/route.ts'));
 const base={key:'image:/images/logo.png',title:'A design',description:'A short description.',projectType:'mockup',expectedUpdatedAt:null};const request=(body=base,headers={})=>new Request('https://raf.invalid/api/admin/design-gallery',{method:'POST',headers:{'Content-Type':'application/json',origin:'https://raf.invalid',...headers},body:JSON.stringify(body)});
@@ -13,3 +13,35 @@ test('unauthorised requests cannot read the request body or mutate captions',asy
 test('concurrent creates and stale edits fail instead of overwriting saved text',async()=>{await api.POST(request());assert.equal((await api.POST(request())).status,409);assert.equal((await api.POST(request({...base,title:'overwrite',expectedUpdatedAt:'2020-01-01T00:00:00Z'}))).status,409);assert.equal(rows[0].title,base.title);assert.equal(mutations,1)});
 test('cross-site, oversized and invalid caption requests are rejected before database writes',async()=>{assert.equal((await api.POST(request(base,{origin:'https://other.invalid'}))).status,403);assert.equal((await api.POST(request({...base,description:'x'.repeat(20000)}))).status,413);for(const update of [{...base,projectType:'client'},{...base,title:''},{...base,key:'invalid'},{...base,description:'x'.repeat(4001)}])assert.equal((await api.POST(request(update))).status,400);assert.equal(mutations,0)});
 test('public caption reads are bounded and do not expose database error details',async()=>{assert.equal((await publicApi.GET()).status,200);assert.equal(reads[0].take,2000);const old=table.findMany;table.findMany=async()=>{throw Error('secret connection URL')};try{const response=await publicApi.GET();assert.equal(response.status,503);assert.doesNotMatch(await response.text(),/secret connection/)}finally{table.findMany=old}});
+
+const ordering=require('../lib/galleryOrder.ts'),orderApi=require('../app/api/admin/design-gallery/order/route.ts');
+const sampleOrder=()=>({sections:['Flyers','Logo Design'],images:{Flyers:['image:/flyer-b.png','image:/flyer-a.png'],'Logo Design':['image:/logo-b.png','image:/logo-a.png']}});
+const orderRequest=(body={order:sampleOrder(),expectedUpdatedAt:null},headers={})=>new Request('https://raf.invalid/api/admin/design-gallery/order',{method:'POST',headers:{'content-type':'application/json',origin:'https://raf.invalid',...headers},body:JSON.stringify(body)});
+test('gallery order changes categories and designs without changing membership or caption identity',()=>{
+ const sections=[{service:'Logo Design',images:[{url:'/logo-a.png',alt:'A'},{url:'/logo-b.png',alt:'B'},{url:'/new.png',alt:'New'}]},{service:'Flyers',images:[{url:'/flyer-a.png',alt:'A'},{url:'/flyer-b.png',alt:'B'}]},{service:'New category',images:[{url:'/other.png',alt:'Other'}]}];
+ const before=JSON.stringify(sections),result=ordering.applyGalleryOrder(sections,sampleOrder());
+ assert.deepEqual(result.map(x=>x.service),['Flyers','Logo Design','New category']);assert.deepEqual(result[1].images.map(x=>x.url),['/logo-b.png','/logo-a.png','/new.png']);assert.equal(JSON.stringify(sections),before);
+ assert.deepEqual(ordering.captureGalleryOrder(result).images['Logo Design'],['image:/logo-b.png','image:/logo-a.png','image:/new.png']);
+ assert.deepEqual(ordering.moveGalleryItem(['a','b','c'],2,0),['c','a','b']);assert.deepEqual(ordering.moveGalleryItem(['a','b'],0,2),['a','b']);
+});
+test('gallery order cannot smuggle duplicate IDs, invalid identities, categories or oversized lists',()=>{
+ for(const input of [null,{sections:['X','X'],images:{}},{sections:['X'],images:{Y:[]}},{sections:['X'],images:{X:['bad']}},{sections:['X'],images:{X:['image:a','image:a']}},{sections:['X'],images:{X:Array.from({length:2001},(_,i)=>'image:'+i)}}])assert.throws(()=>ordering.parseGalleryOrder(input));
+ assert.deepEqual(ordering.galleryOrderState({description:'invalid-json',updatedAt:'2026-12-12T00:00:00Z'}).value,ordering.emptyGalleryOrder());
+});
+test('saving gallery order is separate from captions and public reads apply it without exposing a caption record',async()=>{
+ await api.POST(request());const response=await orderApi.POST(orderRequest());assert.equal(response.status,200);const saved=(await response.json()).order;assert.ok(saved.updatedAt);assert.deepEqual(saved.value,sampleOrder());
+ assert.equal(rows.find(row=>row.key===base.key).title,base.title);assert.equal(rows.find(row=>row.key===ordering.galleryOrderKey).title,'Gallery display order');
+ const data=await (await publicApi.GET()).json();assert.deepEqual(data.order.value,sampleOrder());assert.equal(data.captions.some(row=>row.key===ordering.galleryOrderKey),false);assert.equal(data.captions[0].key,base.key);
+});
+test('gallery order authorisation and same-origin checks run before writing; stale tabs cannot replace order',async()=>{
+ authorised=false;assert.equal((await orderApi.POST({get body(){throw Error('must not parse')}})).status,401);authorised=true;
+ assert.equal((await orderApi.POST(orderRequest(undefined,{origin:'https://foreign.invalid'}))).status,403);assert.equal(mutations,0);
+ await orderApi.POST(orderRequest());assert.equal((await orderApi.POST(orderRequest())).status,409);
+ assert.equal((await orderApi.POST(orderRequest({order:{sections:[],images:{}},expectedUpdatedAt:'2020-01-01T00:00:00Z'}))).status,409);assert.deepEqual(JSON.parse(rows[0].description),sampleOrder());assert.equal(mutations,1);
+ const stamp=rows[0].updatedAt.toISOString();assert.equal((await orderApi.POST(orderRequest({order:{sections:[],images:{}},expectedUpdatedAt:stamp}))).status,200);assert.equal(rows[0].description,'{"sections":[],"images":{}}');
+});
+test('gallery order allows a bounded larger gallery payload while retaining caption request limits',async()=>{
+ const order={sections:['Logos'],images:{Logos:Array.from({length:80},(_,i)=>'image:https://img.invalid/'+i+'x'.repeat(250))}};
+ assert.equal((await orderApi.POST(orderRequest({order,expectedUpdatedAt:null}))).status,200);
+ assert.equal((await orderApi.POST(orderRequest({order:{...order,extra:'x'.repeat(270000)},expectedUpdatedAt:null}))).status,413);
+});

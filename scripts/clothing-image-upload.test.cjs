@@ -24,3 +24,11 @@ test('removing a product photo preserves the others in order and permits removin
  assert.equal(removeClothingImageUrl('https://example.invalid/one.png',0),'');
  assert.equal(removeClothingImageUrl(photos,-1),photos);assert.equal(removeClothingImageUrl(photos,3),photos);
 });
+
+test('photo ordering preserves every URL and lets the selected picture become the cover',()=>{
+ const {moveClothingImageUrl}=require('../lib/clothingImageUpload.ts');
+ const photos='https://example.invalid/a.png, https://example.invalid/b.png, https://example.invalid/c.png';
+ assert.equal(moveClothingImageUrl(photos,2,0),'https://example.invalid/c.png, https://example.invalid/a.png, https://example.invalid/b.png');
+ assert.equal(moveClothingImageUrl(photos,0,1),'https://example.invalid/b.png, https://example.invalid/a.png, https://example.invalid/c.png');
+ for(const [from,to]of [[-1,0],[0,3],[0,1.5]])assert.equal(moveClothingImageUrl(photos,from,to),photos);
+});

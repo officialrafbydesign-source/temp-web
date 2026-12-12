@@ -1,6 +1,6 @@
 "use client";
 import ClothingImageUpload from "../components/ClothingImageUpload";
-import { appendClothingImageUrls, removeClothingImageUrl } from "@/lib/clothingImageUpload";
+import { appendClothingImageUrls, removeClothingImageUrl, moveClothingImageUrl } from "@/lib/clothingImageUpload";
 import { clothingRanges, normaliseClothingRange } from "@/lib/clothingRanges";
 import ClothingSkuControls from "../components/ClothingSkuControls";
 import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, prepareClothingSkuConfig, isHipHopBrand, newClothingSkuConfig, upgradeClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
@@ -795,7 +795,7 @@ export default function ProductsAdminPage() {
             />
           </label>
 
-          <ClothingSkuControls brand={brand} range={range} category={category} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
+          <ClothingSkuControls brand={brand} range={range} category={category} savedTypeCodes={products.flatMap(product => { const settings = product.skuConfig as Record<string, unknown> | null; return settings && typeof settings.typeCode === "string" ? [settings.typeCode] : []; })} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
 
           <ClothingImageUpload key={`${editingId || "new"}:${imageUploadKey}`} disabled={submitting} onBusyChange={setImagesUploading} onUploaded={url => setImageUrls(current => appendClothingImageUrls(current, [url]))} />
 
@@ -813,7 +813,7 @@ export default function ProductsAdminPage() {
           {imageList.length > 0 && (
             <div className="md:col-span-2">
               <p className="font-semibold mb-2">
-                Image Preview — save the item after removing photos
+                Photo order — first photo is the cover. Save the item after changes.
               </p>
 
               <div className="flex flex-wrap gap-3">
@@ -825,6 +825,11 @@ export default function ProductsAdminPage() {
                       alt={`Product photo ${index + 1}`}
                       className="w-32 aspect-square object-cover rounded border"
                     />
+                    <div className="flex flex-wrap gap-1">
+                      <button type="button" aria-label={`Move photo ${index + 1} left`} disabled={submitting || imagesUploading || index === 0} onClick={() => setImageUrls(current => moveClothingImageUrl(current,index,index-1))} className="rounded border px-2 py-2 text-sm font-bold disabled:opacity-30">←</button>
+                      <button type="button" aria-label={`Move photo ${index + 1} right`} disabled={submitting || imagesUploading || index === imageList.length - 1} onClick={() => setImageUrls(current => moveClothingImageUrl(current,index,index+1))} className="rounded border px-2 py-2 text-sm font-bold disabled:opacity-30">→</button>
+                      <button type="button" aria-label={`Make photo ${index + 1} cover`} disabled={submitting || imagesUploading || index === 0} onClick={() => setImageUrls(current => moveClothingImageUrl(current,index,0))} className="rounded border px-2 py-2 text-xs font-bold disabled:opacity-30">Make cover</button>
+                    </div>
                     <button type="button" aria-label={`Remove photo ${index + 1}`} disabled={submitting || imagesUploading} onClick={() => setImageUrls(current => removeClothingImageUrl(current, index))} className="w-full rounded border border-red-300 px-2 py-2 text-sm font-bold text-red-800 disabled:opacity-40">Remove photo</button>
                     {index === 0 && <p className="text-xs text-zinc-600">Cover image</p>}
                     </div>

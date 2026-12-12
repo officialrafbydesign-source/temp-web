@@ -42,3 +42,9 @@ export function removeClothingImageUrl(current: string, index: number) {
   if (!Number.isInteger(index) || index < 0 || index >= images.length) return current;
   return images.filter((_, position) => position !== index).join(", ");
 }
+
+export function moveClothingImageUrl(current: string, from: number, to: number) {
+  const images=current.split(",").map(value=>value.trim()).filter(Boolean);
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=images.length||to>=images.length)return current;
+  const [image]=images.splice(from,1);images.splice(to,0,image);return images.join(", ");
+}
