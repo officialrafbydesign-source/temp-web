@@ -3,7 +3,7 @@ import ClothingImageUpload from "../components/ClothingImageUpload";
 import { appendClothingImageUrls, removeClothingImageUrl, moveClothingImageUrl } from "@/lib/clothingImageUpload";
 import { clothingRanges, normaliseClothingRange } from "@/lib/clothingRanges";
 import ClothingSkuControls from "../components/ClothingSkuControls";
-import { clothingRangeCodes, clothingTypeCodes, generateClothingSkus, prepareClothingSkuConfig, isHipHopBrand, newClothingSkuConfig, upgradeClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
+import { clothingRangeCodes, clothingTypeCodes, previewClothingSkus, copiedClothingSkuConfig, isHipHopBrand, newClothingSkuConfig, parseClothingSkuConfig, type ClothingSkuConfig } from "@/lib/clothingSku";
 
 import CatalogueActions from "../components/CatalogueActions";
 import CatalogueTagsInput from "../components/CatalogueTagsInput";
@@ -153,11 +153,9 @@ export default function ProductsAdminPage() {
   const canDiscardForm = () => !formDirty || window.confirm("Discard the unsaved clothing details in this form?");
 
   const isPreorder = Boolean(clothingPreorderAudience(tags));
-  const generatedSkus = useMemo(() => {
-    if (!skuConfig.enabled) return { result: null, error: "" };
-    try { return { result: generateClothingSkus(brand, prepareClothingSkuConfig(skuConfig, range), variants), error: "" }; }
-    catch (error) { return { result: null, error: error instanceof Error ? error.message : "Check SKU settings." }; }
-  }, [brand, range, skuConfig, variants]);
+  const generatedSkus = useMemo(() => skuConfig.enabled
+    ? previewClothingSkus(brand,skuConfig,range,variants)
+    : {base:"",main:"",rows:variants.map(()=>({sku:"",error:""})),result:null,error:""},[brand,range,skuConfig,variants]);
 
   async function loadProducts() {
     try {
@@ -350,9 +348,7 @@ export default function ProductsAdminPage() {
     if (!canDiscardForm()) return;
     handleEdit(product, true);
     setCopyIsUnsaved(true);
-    if (product.skuConfig) {
-      try { const previous = parseClothingSkuConfig(product.skuConfig); if (previous) setSkuConfig(upgradeClothingSkuConfig(previous, normaliseClothingRange(product.range) || "originals", product.category || "T-Shirt")); } catch { /* Edit form already supplies safe defaults. */ }
-    }
+    setSkuConfig(copiedClothingSkuConfig(product.brand || "HipHop100",normaliseClothingRange(product.range) || "originals",product.category || "T-Shirt",product.skuConfig,clothingPreorderAudience(product.tags)==="kids"));
     setEditingId(null);
     setCopyingName(product.name);
     setName(`${product.name} (copy)`);
@@ -795,7 +791,7 @@ export default function ProductsAdminPage() {
             />
           </label>
 
-          <ClothingSkuControls brand={brand} range={range} category={category} savedTypeCodes={products.flatMap(product => { const settings = product.skuConfig as Record<string, unknown> | null; return settings && typeof settings.typeCode === "string" ? [settings.typeCode] : []; })} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.result?.sku || ""} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
+          <ClothingSkuControls brand={brand} range={range} category={category} savedTypeCodes={products.flatMap(product => { const settings = product.skuConfig as Record<string, unknown> | null; return settings && typeof settings.typeCode === "string" ? [settings.typeCode] : []; })} config={skuConfig} setConfig={setSkuConfig} colours={[...new Set(variants.map(row => row.color.trim()).filter(Boolean))]} preview={generatedSkus.main} error={generatedSkus.error} manualSku={sku} setManualSku={setSku} />
 
           <ClothingImageUpload key={`${editingId || "new"}:${imageUploadKey}`} disabled={submitting} onBusyChange={setImagesUploading} onUploaded={url => setImageUrls(current => appendClothingImageUrls(current, [url]))} />
 
@@ -890,6 +886,7 @@ export default function ProductsAdminPage() {
               <p className="sm:col-span-3 text-sm text-zinc-600">{isPreorder ? "Copies keep the new sizes and colours; no stock count is needed." : "Copies start with zero stock."} Automatic SKUs update with the new colour. Sizes already present are skipped.</p>
             </div>
 
+            {skuConfig.enabled && <div className="space-y-1 rounded border border-blue-200 bg-blue-50 p-3 text-sm"><p className="font-bold">Shared SKU prefix: <span className="font-mono">{generatedSkus.base || "Choose the product SKU settings above"}</span></p><p>Enter each variant’s size and colour below. Its SKU is generated and locked, using the audience and colour abbreviations selected above. You do not need to type or copy the full code.</p></div>}
             {variants.map(
               (variant, index) => (
                 <div
@@ -941,10 +938,12 @@ export default function ProductsAdminPage() {
                     }
                   />)}
 
+                  <div className="min-w-0 space-y-1">
                   <input
-                    className="border p-2 rounded"
-                    placeholder="Variant SKU"
-                    value={skuConfig.enabled ? generatedSkus.result?.variants[index]?.sku || "" : variant.sku}
+                    className="w-full border p-2 rounded"
+                    placeholder={skuConfig.enabled ? generatedSkus.base ? `${generatedSkus.base} — add size/colour` : "Choose SKU settings above" : "Variant SKU"}
+                    aria-label={`Variant ${index + 1} SKU`}
+                    value={skuConfig.enabled ? generatedSkus.rows[index]?.sku || "" : variant.sku}
                     readOnly={skuConfig.enabled}
                     onChange={(e) =>
                       updateVariant(
@@ -954,6 +953,9 @@ export default function ProductsAdminPage() {
                       )
                     }
                   />
+
+                  {skuConfig.enabled && generatedSkus.rows[index]?.error && <p role="status" className="text-sm text-amber-800">Variant {index + 1}: {generatedSkus.rows[index].error}</p>}
+                  </div>
 
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={submitting} onClick={() => handleDuplicateVariant(index)} className="bg-blue-600 text-white px-3 py-2 rounded disabled:opacity-50">Duplicate</button>

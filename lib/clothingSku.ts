@@ -35,11 +35,15 @@ export function parseClothingSkuConfig(value: unknown): ClothingSkuConfig | null
   }
   return { ...(data.element !== undefined ? { element: data.element as ClothingSkuConfig["element"] } : {}), ...(data.version === 2 ? { version: 2 as const, audience: data.audience as "adult" | "kids" } : {}), enabled: data.enabled, rangeCode: code(data.rangeCode, "Range abbreviation", !data.enabled), designColours: colours, typeCode: code(data.typeCode, "Product type abbreviation", !data.enabled), designCode: code(data.designCode, "Design code", true), sizeSuffix: data.sizeSuffix, colourCodes: overrides };
 }
+export function clothingSkuBase(config: ClothingSkuConfig): string {
+  const checked=parseClothingSkuConfig(config)!;
+  if (checked.version === 2 && /^(A|K)$/.test(checked.designCode)) throw new Error("A/K belongs in SKU audience, not Design code. Clear Design code and choose Adult or Kids below.");
+  return ["HH", checked.element ? `4E${checked.element}` : checked.rangeCode, checked.designColours === null ? "" : `${checked.designColours}C`, checked.typeCode, checked.designCode].filter(Boolean).join("-");
+}
 export function generateClothingSkus<T extends { size: string; color: string; sku?: string | null }>(brand: unknown, config: ClothingSkuConfig, variants: readonly T[]) {
   if (!isHipHopBrand(brand)) throw new Error("Automatic HH SKUs apply to HipHop100 products. Use manual SKUs for other brands.");
   const checked = parseClothingSkuConfig(config)!;
-  if (checked.version === 2 && /^(A|K)$/.test(checked.designCode)) throw new Error("A/K belongs in SKU audience, not Design code. Clear Design code and choose Adult or Kids below.");
-  const base = ["HH", checked.element ? `4E${checked.element}` : checked.rangeCode, checked.designColours === null ? "" : `${checked.designColours}C`, checked.typeCode, checked.designCode].filter(Boolean).join("-");
+  const base = clothingSkuBase(checked);
   const colourNames = new Map<string, string>();
   const generated = variants.map(variant => {
     const colour = word(variant.color), colourCode = checked.colourCodes[colour] || (checked.version === 2 ? clothingColourCode(variant.color) : legacyColourCode(variant.color));
@@ -75,4 +79,28 @@ export function prepareClothingSkuConfig(config: ClothingSkuConfig, range: strin
   const element = config.element || (/^4E[MBDG]$/.test(config.rangeCode) ? config.rangeCode.slice(-1) as ClothingSkuConfig["element"] : undefined);
   if (!element) throw new Error("Choose the 4 Elements design: MC, Bboy, DJ or Graff.");
   return { ...config, element, rangeCode: `4E${element}` };
+}
+
+export function previewClothingSkus<T extends {size:string;color:string;sku?:string|null}>(brand:unknown,config:ClothingSkuConfig,range:string,variants:readonly T[]) {
+  const empty=variants.map(()=>({sku:"",error:""}));
+  let prepared:ClothingSkuConfig,base:string;
+  try {
+    if(!isHipHopBrand(brand))throw Error("Automatic HH SKUs apply to HipHop100 products.");
+    prepared=prepareClothingSkuConfig(parseClothingSkuConfig(config)!,range);base=clothingSkuBase(prepared);
+  } catch(error){return {base:"",main:"",rows:empty,result:null,error:error instanceof Error?error.message:"Choose the SKU settings above."};}
+  const rows=variants.map(variant=>{
+    if(!variant.color.trim())return {sku:"",error:"Enter a garment colour or remove this unused variant."};
+    try {return {sku:generateClothingSkus(brand,prepared,[variant]).variants[0].sku,error:""};}
+    catch(error){return {sku:"",error:error instanceof Error?error.message:"Complete this size and colour."};}
+  });
+  try {
+    const result=generateClothingSkus(brand,prepared,variants);
+    return {base,main:result.sku,rows,result,error:""};
+  } catch(error){return {base,main:[base,prepared.version===2?(prepared.audience==="kids"?"K":"A"):""].filter(Boolean).join("-"),rows,result:null,error:error instanceof Error?error.message:"Complete the variant options."};}
+}
+export function copiedClothingSkuConfig(brand:unknown,range:string,category:string,value:unknown,kids=false):ClothingSkuConfig {
+  let previous:ClothingSkuConfig|null=null;
+  try {previous=parseClothingSkuConfig(value);} catch { /* New copies can start with valid defaults without changing the source. */ }
+  const config=previous?upgradeClothingSkuConfig(previous,range,category):newClothingSkuConfig(range,category);
+  return {...config,enabled:isHipHopBrand(brand),audience:kids?"kids":config.audience};
 }

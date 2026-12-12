@@ -102,3 +102,21 @@ test('DJ can save alongside Bboy; an actual duplicate DJ SKU is still rejected',
 test('misplaced audience design code cannot generate K-A or A-K SKUs',()=>{
  for(const designCode of ['K','A'])assert.throws(()=>sku.generateClothingSkus('HipHop100',{...modern('4-elements'),designCode},[{size:'S',color:'Green'}]),/A.K belongs in SKU audience/);
 });
+
+test('an incomplete variant no longer erases completed automatic variant previews',()=>{
+ const c={...modern('4-elements'),element:'D',audience:'kids'};
+ const preview=sku.previewClothingSkus('HipHop100',c,'4-elements',[{size:'S',color:'Green'},{size:'M',color:''},{size:'L',color:'Red'}]);
+ assert.equal(preview.base,'HH-4ED-T');assert.equal(preview.main,'HH-4ED-T-K');assert.equal(preview.rows[0].sku,'HH-4ED-T-SK-G');assert.equal(preview.rows[2].sku,'HH-4ED-T-LK-R');assert.match(preview.rows[1].error,/garment colour/);assert.equal(preview.result,null);assert.ok(preview.error);
+ const ready=sku.previewClothingSkus('HipHop100',c,'4-elements',[{size:'S',color:'Green'},{size:'M',color:'Green'}]);assert.ok(ready.result);assert.deepEqual(ready.rows.map(row=>row.sku),ready.result.variants.map(row=>row.sku));
+});
+test('copying manual or older HipHop100 products enables current variant generation without mutating the source',()=>{
+ const source={...modern('originals'),enabled:false},old=JSON.stringify(source),copy=sku.copiedClothingSkuConfig('HipHop100','originals','T-Shirt',source,true);
+ assert.equal(copy.enabled,true);assert.equal(copy.audience,'kids');assert.equal(JSON.stringify(source),old);
+ assert.equal(sku.previewClothingSkus('HipHop100',copy,'originals',[{size:'S',color:'White'}]).rows[0].sku,'HH-OR-T-SK-W');
+ assert.equal(sku.copiedClothingSkuConfig('HipHop100','originals','T-Shirt',null).enabled,true);
+ assert.equal(sku.copiedClothingSkuConfig('Other','originals','T-Shirt',null).enabled,false);
+});
+test('duplicate rows and colour-code collisions remain save errors while the individual row codes remain visible',()=>{
+ const c=modern('originals'),preview=sku.previewClothingSkus('HipHop100',c,'originals',[{size:'S',color:'Red'},{size:'S',color:'Red'}]);
+ assert.equal(preview.rows[0].sku,'HH-OR-T-SA-R');assert.equal(preview.rows[1].sku,'HH-OR-T-SA-R');assert.match(preview.error,/same SKU/);assert.equal(preview.result,null);
+});
